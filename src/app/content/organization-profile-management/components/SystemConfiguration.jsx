@@ -9,7 +9,16 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import dynamic from "next/dynamic";
+import Icon from '@/components/AppIcon';
+
 
 const ExcelExportButton = dynamic(
   () =>
@@ -60,7 +69,6 @@ const SystemConfiguration = () => {
   });
 
   const [dataList, setDataList] = useState([]);
-  const [filteredData, setFilteredData] = useState([]);
   const [filters, setFilters] = useState({});
   const [fileName, setFileName] = useState("");
   const [editFileName, setEditFileName] = useState("");
@@ -71,6 +79,7 @@ const SystemConfiguration = () => {
   const [sessionData, setSessionData] = useState({});
   const [isEditModalOpen, setIsEditModalOpen] = useState(false);
   const [editingId, setEditingId] = useState(null);
+  const [userDepartment, setUserDepartment] = useState('');
 
   useEffect(() => {
     if (typeof window !== "undefined") {
@@ -99,14 +108,13 @@ const SystemConfiguration = () => {
   const fetchUsers = async () => {
     try {
       const res = await fetch(
-        `${sessionData.url}/table_data?table=tbluser&filters[sub_institute_id]=${sessionData.sub_institute_id}&filters[status]=1`
+        `${sessionData.url}/table_data?table=tbluser&token=${sessionData.token}&filters[sub_institute_id]=${sessionData.sub_institute_id}&filters[status]=1`
       );
       const data = await res.json();
       if (Array.isArray(data)) {
         const mappedUsers = data.map((user) => {
-          let displayName = `${user.first_name || ""} ${user.middle_name || ""} ${
-            user.last_name || ""
-          }`.trim();
+          let displayName = `${user.first_name || ""} ${user.middle_name || ""} ${user.last_name || ""
+            }`.trim();
           if (!displayName) displayName = user.user_name || "";
           return {
             id: user.id,
@@ -121,24 +129,60 @@ const SystemConfiguration = () => {
     }
   };
 
+  // const fetchDepartments = async () => {
+  //   try {
+  //     const res = await fetch(
+  //       `${sessionData.url}/table_data?table=hrms_departments&filters[sub_institute_id]=${sessionData.sub_institute_id}&filters[status]=1`
+  //     );
+  //     const data = await res.json();
+  //     if (Array.isArray(data)) {
+  //       setDepartmentOptions(
+  //         data.map((dept) => ({
+  //           id: dept.id,
+  //           name: dept.department || "Unnamed Department",
+  //         }))
+  //       );
+  //     }
+  //   } catch (error) {
+  //     console.error("Error fetching departments:", error);
+  //   }
+  // };
+
   const fetchDepartments = async () => {
     try {
       const res = await fetch(
-        `${sessionData.url}/table_data?table=hrms_departments&filters[sub_institute_id]=${sessionData.sub_institute_id}&filters[status]=1`
+        `${sessionData.url}/api/jobroles-by-department?sub_institute_id=${sessionData.sub_institute_id}`
       );
-      const data = await res.json();
-      if (Array.isArray(data)) {
-        setDepartmentOptions(
-          data.map((dept) => ({
-            id: dept.id,
-            name: dept.department || "Unnamed Department",
-          }))
-        );
+
+      const json = await res.json();
+
+      if (json.status && json.data && typeof json.data === "object") {
+
+        // Convert department_name → id mapping
+        const departmentList = Object.keys(json.data)
+          .map((deptName) => {
+            const deptArr = json.data[deptName];
+
+            if (Array.isArray(deptArr) && deptArr.length > 0) {
+              return {
+                id: deptArr[0].department_id,   // ✔ Correct department ID
+                name: deptArr[0].department_name, // ✔ Correct department name
+              };
+            }
+            return null;
+          })
+          .filter(Boolean);
+
+        setDepartmentOptions(departmentList);
+      } else {
+        setDepartmentOptions([]);
       }
     } catch (error) {
-      console.error("Error fetching departments:", error);
+      console.error("❌ Error fetching departments:", error);
+      setDepartmentOptions([]);
     }
   };
+
 
   const fetchComplianceData = async () => {
     try {
@@ -153,6 +197,23 @@ const SystemConfiguration = () => {
       console.error("Error fetching compliance data:", error);
     }
   };
+
+  // Filter data based on all active filters
+  const filteredData = dataList.filter((item, index) => {
+    return Object.entries(filters).every(([key, filterValue]) => {
+      if (!filterValue) return true;
+
+      // Handle serial number search
+      if (key === 'srno') {
+        const serialNumber = index + 1;
+        return serialNumber.toString().toLowerCase().includes(filterValue.toLowerCase());
+      }
+
+      // Handle other columns
+      const cellValue = item[key] ? item[key].toString().toLowerCase() : '';
+      return cellValue.includes(filterValue.toLowerCase());
+    });
+  });
 
   useEffect(() => {
     if (sessionData.url && sessionData.sub_institute_id) {
@@ -190,6 +251,7 @@ const SystemConfiguration = () => {
       setEditUserOptions([]);
     }
   }, [editFormData.departmentName, allUsers, departmentOptions]);
+
 
   const handleDeleteClick = async (id) => {
     if (!id) return;
@@ -373,9 +435,17 @@ const SystemConfiguration = () => {
     }
   };
 
+  const handleColumnFilter = (columnKey, value) => {
+    setFilters(prev => ({
+      ...prev,
+      [columnKey]: value
+    }));
+  };
+
   const exportToCSV = () => {
+    // Create a user map for easier lookup
     const userMap = {};
-    allUsers.forEach((user) => {
+    allUsers.forEach(user => {
       userMap[user.id] = user.name;
     });
 
@@ -388,7 +458,7 @@ const SystemConfiguration = () => {
         "Assigned To",
         "Due Date",
         "Frequency",
-        "Custom Frequency Details",
+        // "Custom Frequency Details",
         "Attachment",
       ],
       ...dataList.map((item, i) => [
@@ -411,15 +481,181 @@ const SystemConfiguration = () => {
   };
 
   const columns = [
-    { name: "Sr No.", selector: (row) => row.srno, width: "100px", sortable: true },
-    { name: "Name", selector: (row) => row.name, sortable: true },
-    { name: "Description", selector: (row) => row.description, sortable: true },
-    { name: "Standard Name", selector: (row) => row.standard_name || "", sortable: true, wrap: true },
-    { name: "Assigned To", selector: (row) => row.assigned_to_name || "", sortable: true },
-    { name: "Due Date", selector: (row) => row.duedate || "", sortable: true, wrap: true },
-    { name: "Frequency", selector: (row) => row.frequency || "", sortable: true },
     {
-      name: "Attachment",
+      name: (
+        <div>
+          <div>Sr No.</div>
+          <input
+            type="text"
+            placeholder="Search..."
+            onChange={(e) => handleColumnFilter("srno", e.target.value)}
+            style={{
+              width: "100%",
+              padding: "4px",
+              fontSize: "12px",
+
+              marginTop: "5px"
+            }}
+          />
+        </div>
+      ),
+      selector: (row, index) => index + 1,
+      sortable: true,
+      width: "120px"
+    },
+    {
+      name: (
+        <div>
+          <div>Name</div>
+          <input
+            type="text"
+            placeholder="Search..."
+            onChange={(e) => handleColumnFilter("name", e.target.value)}
+            style={{
+              width: "100%",
+              padding: "4px",
+              fontSize: "12px",
+
+              marginTop: "5px"
+            }}
+          />
+        </div>
+      ),
+      selector: row => row.name,
+      sortable: true
+    },
+    {
+      name: (
+        <div>
+          <div>Description</div>
+          <input
+            type="text"
+            placeholder="Search..."
+            onChange={(e) => handleColumnFilter("description", e.target.value)}
+            style={{
+              width: "100%",
+              padding: "4px",
+              fontSize: "12px",
+
+              marginTop: "5px"
+            }}
+          />
+        </div>
+      ),
+      selector: (row) => row.description,
+      sortable: true
+    },
+    {
+      name: (
+        <div>
+          <div>Standard Name</div>
+          <input
+            type="text"
+            placeholder="Search..."
+            onChange={(e) => handleColumnFilter("standard_name", e.target.value)}
+            style={{
+              width: "100%",
+              padding: "4px",
+              fontSize: "12px",
+
+              marginTop: "5px"
+            }}
+          />
+        </div>
+      ),
+      selector: (row) => row.standard_name || "",
+      sortable: true,
+      wrap: true
+    },
+    {
+      name: (
+        <div>
+          <div>AssignedTo</div>
+          <input
+            type="text"
+            placeholder="Search..."
+            onChange={(e) => handleColumnFilter("assigned_to", e.target.value)}
+            style={{
+              width: "100%",
+              padding: "4px",
+              fontSize: "12px",
+
+              marginTop: "5px"
+            }}
+          />
+        </div>
+      ),
+      selector: (row) => {
+        // Create a user map for easier lookup
+        const userMap = {};
+        allUsers.forEach(user => {
+          userMap[user.id] = user.name;
+        });
+        return userMap[row.assigned_to] || "N/A";
+      },
+      sortable: true
+    },
+    {
+      name: (
+        <div>
+          <div>Due Date</div>
+          <input
+            type="text"
+            placeholder="Search..."
+            onChange={(e) => handleColumnFilter("duedate", e.target.value)}
+            style={{
+              width: "100%",
+              padding: "4px",
+              fontSize: "12px",
+
+              marginTop: "5px"
+            }}
+          />
+        </div>
+      ),
+      selector: (row) => row.duedate || "",
+      sortable: true,
+      wrap: true
+    },
+    {
+      name: (
+        <div>
+          <div>Frequency</div>
+          <input
+            type="text"
+            placeholder="Search..."
+            onChange={(e) => handleColumnFilter("frequency", e.target.value)}
+            style={{
+              width: "100%",
+              padding: "4px",
+              fontSize: "12px",
+
+              marginTop: "5px"
+            }}
+          />
+        </div>
+      ),
+      selector: (row) => row.frequency || "",
+      sortable: true
+    },
+    {
+      name: (
+        <div>
+          <div>Attachment</div>
+          <input
+            type="text"
+            placeholder="Search..."
+            onChange={(e) => handleColumnFilter("attachment", e.target.value)}
+            style={{
+              width: "100%",
+              padding: "4px",
+              fontSize: "12px",
+
+              marginTop: "5px"
+            }}
+          />
+        </div>
+      ),
       selector: (row) => {
         if (row.attachment && row.attachment !== "" && row.attachment !== "N/A") {
           return (
@@ -436,7 +672,7 @@ const SystemConfiguration = () => {
         return row.attachment;
       },
       sortable: true,
-      wrap: true,
+      wrap: true
     },
     {
       name: "Actions",
@@ -444,20 +680,19 @@ const SystemConfiguration = () => {
         <div className="flex space-x-2">
           <button
             onClick={() => row.id && handleEditClick(row.id)}
-            className="bg-blue-500 hover:bg-blue-700 text-white text-xs py-1 px-2 rounded"
+            className="bg-blue-500 hover:bg-blue-700 text-white text-xs py-2 px-2 rounded"
           >
-            <span className="mdi mdi-pencil"></span>
+            <Icon name="Edit" size={14} />
           </button>
           <button
             onClick={() => row.id && handleDeleteClick(row.id)}
-            className="bg-red-500 hover:bg-red-700 text-white text-xs py-1 px-2 rounded"
+            className="bg-red-500 hover:bg-red-700 text-white text-xs py-2 px-2 rounded"
           >
-            <span className="mdi mdi-delete"></span>
+            <Icon name="Trash2" size={14} />
           </button>
         </div>
       ),
       ignoreRowClick: true,
-      button: true,
     },
   ];
 
@@ -479,15 +714,38 @@ const SystemConfiguration = () => {
 
   const displayData = filteredData.length > 0 ? filteredData : dataList;
 
+  // Create formatted data for print and export with display names
+  const formattedData = displayData.map((row, index) => {
+    const userMap = {};
+    allUsers.forEach(user => {
+      userMap[user.id] = user.name;
+    });
+
+    return {
+      "Sr No.": index + 1,
+      "Name": row.name,
+      "Description": row.description,
+      "Standard Name": row.standard_name || "",
+      "Assigned To": userMap[row.assigned_to] || "N/A",
+      "Due Date": row.duedate || "",
+      "Frequency": row.frequency || "",
+      // "Custom Frequency Details": row.custom_frequency_details || "",
+      "Attachment": row.attachment?.name || row.attachment || "N/A",
+    };
+  });
+
+  const printData = formattedData;
+
   return (
     <div className="max-w-6xl mx-auto px-4 py-8">
       {/* Add Form */}
       <form
         onSubmit={handleSubmit}
-        className="grid grid-cols-1 md:grid-cols-3 gap-6 bg-white shadow border border-gray-200 p-6 rounded-lg mb-10"
+        className="grid grid-cols-1 md:grid-cols-3 gap-6 bg-white shadow border border-gray-200 p-6 rounded-lg mb-10" id="compliance-form"
       >
-        <div>
-          <label className="block text-sm font-medium text-gray-700 mb-1">Name</label>
+        <div id="compliance-name">
+          <label className="block text-sm font-medium text-gray-700 mb-1">Name{" "}
+            <span className="mdi mdi-asterisk text-[10px] text-danger"></span></label>
           <input
             type="text"
             value={formData.name}
@@ -497,8 +755,9 @@ const SystemConfiguration = () => {
           />
         </div>
 
-        <div className="md:col-span-2">
-          <label className="block text-sm font-medium text-gray-700 mb-1">Description</label>
+        <div className="md:col-span-2" id="compliance-description">
+          <label className="block text-sm font-medium text-gray-700 mb-1">Description{" "}
+            <span className="mdi mdi-asterisk text-[10px] text-danger"></span></label>
           <textarea
             value={formData.description}
             onChange={(e) => handleChange("description", e.target.value)}
@@ -507,42 +766,52 @@ const SystemConfiguration = () => {
           />
         </div>
 
-        <div>
-          <label className="block text-sm font-medium text-gray-700 mb-1">Department</label>
-          <select
+        <div id="compliance-department">
+          <label className="block text-sm font-medium text-gray-700 mb-1">
+            Department{" "}
+            <span className="mdi mdi-asterisk text-[10px] text-danger"></span>
+          </label>
+          <Select
             value={formData.departmentName}
-            onChange={(e) => handleChange("departmentName", e.target.value)}
-            className="w-full border border-gray-300 rounded-md px-3 py-2"
-            required
+            onValueChange={(value) => handleChange("departmentName", value)}
+            position="popper"
           >
-            <option value="">Select Department</option>
-            {departmentOptions.map((dept) => (
-              <option key={dept.id} value={dept.name}>
-                {dept.name}
-              </option>
-            ))}
-          </select>
+            <SelectTrigger className="w-full">
+              <SelectValue placeholder="Select Department" />
+            </SelectTrigger>
+            <SelectContent className="max-h-40 max-w-85 scroll-smooth overflow-y-auto z-50" side="bottom" align="start" avoidCollisions={false}>
+              {departmentOptions.map((dept) => (
+                <SelectItem key={dept.id} value={dept.name} className="whitespace-normal break-words">
+                  {dept.name}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
         </div>
-
-        <div>
-          <label className="block text-sm font-medium text-gray-700 mb-1">Assigned To</label>
-          <select
+        <div id="compliance-assignee">
+          <label className="block text-sm font-medium text-gray-700 mb-1">Assigned To{" "}
+            <span className="mdi mdi-asterisk text-[10px] text-danger"></span></label>
+          <Select
             value={formData.assignedTo}
-            onChange={(e) => handleChange("assignedTo", e.target.value)}
-            className="w-full border border-gray-300 rounded-md px-3 py-2"
-            required
+            onValueChange={(value) => handleChange("assignedTo", value)}
+            position="popper"
           >
-            <option value="">Select User</option>
-            {userOptions.map((user) => (
-              <option key={user.id} value={user.id}>
-                {user.name}
-              </option>
-            ))}
-          </select>
+            <SelectTrigger className="w-full">
+              <SelectValue placeholder="Select Employee" />
+            </SelectTrigger>
+            <SelectContent className="max-h-60 scroll-smooth overflow-y-auto z-50" side="bottom" align="start" avoidCollisions={false}>
+              {userOptions.map((user) => (
+                <SelectItem key={user.id} value={user.id.toString()} className="whitespace-normal break-words">
+                  {user.name}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
         </div>
 
-        <div>
-          <label className="block text-sm font-medium text-gray-700 mb-1">Due Date</label>
+        <div id="compliance-due-date">
+          <label className="block text-sm font-medium text-gray-700 mb-1">Due Date{" "}
+            <span className="mdi mdi-asterisk text-[10px] text-danger"></span></label>
           <input
             type="date"
             value={formData.dueDate}
@@ -552,29 +821,34 @@ const SystemConfiguration = () => {
           />
         </div>
 
-        <div>
-          <label className="block text-sm font-medium text-gray-700 mb-1">Frequency</label>
-          <select
+        <div id="compliance-frequency">
+          <label className="block text-sm font-medium text-gray-700 mb-1">Frequency{" "}
+            <span className="mdi mdi-asterisk text-[10px] text-danger"></span></label>
+          <Select
             value={formData.frequency}
-            onChange={(e) => handleChange("frequency", e.target.value)}
-            className="w-full border border-gray-300 rounded-md px-3 py-2"
-            required
+            onValueChange={(value) => handleChange("frequency", value)}
+            position="popper"
           >
-            <option value="">Select Frequency</option>
-            {["One-Time", "Daily", "Weekly", "Monthly", "Quarterly", "Yearly", "Custom"].map(
-              (opt) => (
-                <option key={opt} value={opt}>
-                  {opt}
-                </option>
-              )
-            )}
-          </select>
+            <SelectTrigger className="w-full">
+              <SelectValue placeholder="Select Frequency" />
+            </SelectTrigger>
+            <SelectContent className="max-h-35 scroll-smooth overflow-y-auto z-50" side="bottom" align="start" avoidCollisions={false}>
+              {["One-Time", "Daily", "Weekly", "Monthly", "Quarterly", "Yearly", "Custom"].map(
+                (opt) => (
+                  <SelectItem key={opt} value={opt} className="whitespace-normal break-words">
+                    {opt}
+                  </SelectItem>
+                )
+              )}
+            </SelectContent>
+          </Select>
         </div>
 
         {formData.frequency === "Custom" && (
           <div>
             <label className="block text-sm font-medium text-gray-700 mb-1">
-              Custom Frequency Date
+              Custom Frequency Date{" "}
+              <span className="mdi mdi-asterisk text-[10px] text-danger"></span>
             </label>
             <input
               type="date"
@@ -586,7 +860,7 @@ const SystemConfiguration = () => {
           </div>
         )}
 
-        <div>
+        <div id="compliance-attachment">
           <label className="block text-sm font-medium text-gray-700 mb-1">Attachment</label>
           <label className="flex items-center px-3 py-2 border border-gray-300 rounded-md bg-white cursor-pointer hover:bg-gray-50 transition">
             <input type="file" className="hidden" onChange={handleFileChange} />
@@ -594,7 +868,7 @@ const SystemConfiguration = () => {
           </label>
         </div>
 
-        <div className="col-span-1 md:col-span-3 flex justify-center">
+        <div className="col-span-1 md:col-span-3 flex justify-center" id="compliance-submit-btn">
           <button
             type="submit"
             className="px-8 py-2 rounded-full text-white font-semibold bg-gradient-to-r from-blue-500 to-blue-700"
@@ -605,7 +879,42 @@ const SystemConfiguration = () => {
       </form>
 
       {/* Data Table */}
-      <div className="mt-2">
+      <div className="mt-2 w-full overflow-hidden" id="compliance-data-table">
+        <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between mb-4 py-4 gap-4 w-full">
+          <div className="flex items-center gap-4 w-full sm:w-auto">
+            {/* Pagination controls if needed */}
+          </div>
+          <div className="flex items-center gap-2 flex-nowrap flex-shrink-0" id="compliance-export-buttons">
+            <PrintButton
+              data={printData}
+              title="compliance Reports"
+              excludedFields={[]}
+              buttonText={
+                <>
+                  <span className="mdi mdi-printer-outline"></span>
+                </>
+              }
+            />
+            <ExcelExportButton
+              sheets={[{ data: formattedData, sheetName: "compliance Reports" }]}
+              fileName="compliance_reports"
+              buttonText={
+                <>
+                  <span className="mdi mdi-file-excel"></span>
+                </>
+              }
+            />
+            <PdfExportButton
+              data={formattedData}
+              fileName="compliance_reports"
+              buttonText={
+                <>
+                  <span className="mdi mdi-file-pdf-box"></span>
+                </>
+              }
+            />
+          </div>
+        </div>
         <DataTable
           columns={columns}
           data={displayData}
@@ -630,7 +939,8 @@ const SystemConfiguration = () => {
             className="grid grid-cols-1 md:grid-cols-3 gap-6 mt-4"
           >
             <div>
-              <label className="block text-sm font-medium text-gray-700 mb-1">Name</label>
+              <label className="block text-sm font-medium text-gray-700 mb-1">Name{" "}
+                <span className="mdi mdi-asterisk text-[10px] text-danger"></span></label>
               <input
                 type="text"
                 value={editFormData.name}
@@ -641,7 +951,8 @@ const SystemConfiguration = () => {
             </div>
             <div className="md:col-span-2">
               <label className="block text-sm font-medium text-gray-700 mb-1">
-                Description
+                Description{" "}
+                <span className="mdi mdi-asterisk text-[10px] text-danger"></span>
               </label>
               <textarea
                 value={editFormData.description}
@@ -651,39 +962,48 @@ const SystemConfiguration = () => {
               />
             </div>
             <div>
-              <label className="block text-sm font-medium text-gray-700 mb-1">Department</label>
-              <select
+              <label className="block text-sm font-medium text-gray-700 mb-1">Department{" "}
+                <span className="mdi mdi-asterisk text-[10px] text-danger"></span></label>
+              <Select
                 value={editFormData.departmentName}
-                onChange={(e) => handleEditChange("departmentName", e.target.value)}
-                className="w-full border border-gray-300 rounded-md px-3 py-2"
-                required
+                onValueChange={(value) => handleEditChange("departmentName", value)}
+                position="popper"
               >
-                <option value="">Select Department</option>
-                {departmentOptions.map((dept) => (
-                  <option key={dept.id} value={dept.name}>
-                    {dept.name}
-                  </option>
-                ))}
-              </select>
+                <SelectTrigger className="w-full">
+                  <SelectValue placeholder="Select Department" />
+                </SelectTrigger>
+                <SelectContent className="max-h-60 scroll-smooth overflow-y-auto z-50" side="bottom" align="start" avoidCollisions={false}>
+                  {departmentOptions.map((dept) => (
+                    <SelectItem key={dept.id} value={dept.name} className="whitespace-normal break-words">
+                      {dept.name}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
             </div>
             <div>
-              <label className="block text-sm font-medium text-gray-700 mb-1">Assigned To</label>
-              <select
+              <label className="block text-sm font-medium text-gray-700 mb-1">Assigned To{" "}
+                <span className="mdi mdi-asterisk text-[10px] text-danger"></span></label>
+              <Select
                 value={editFormData.assignedTo}
-                onChange={(e) => handleEditChange("assignedTo", e.target.value)}
-                className="w-full border border-gray-300 rounded-md px-3 py-2"
-                required
+                onValueChange={(value) => handleEditChange("assignedTo", value)}
+                position="popper"
               >
-                <option value="">Select User</option>
-                {editUserOptions.map((user) => (
-                  <option key={user.id} value={user.id.toString()}>
-                    {user.name}
-                  </option>
-                ))}
-              </select>
+                <SelectTrigger className="w-full">
+                  <SelectValue placeholder="Select User" />
+                </SelectTrigger>
+                <SelectContent className="max-h-60 scroll-smooth overflow-y-auto z-50" side="bottom" align="start" avoidCollisions={false}>
+                  {editUserOptions.map((user) => (
+                    <SelectItem key={user.id} value={user.id.toString()} className="whitespace-normal break-words">
+                      {user.name}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
             </div>
             <div>
-              <label className="block text-sm font-medium text-gray-700 mb-1">Due Date</label>
+              <label className="block text-sm font-medium text-gray-700 mb-1">Due Date{" "}
+                <span className="mdi mdi-asterisk text-[10px] text-danger"></span></label>
               <input
                 type="date"
                 value={editFormData.dueDate}
@@ -694,28 +1014,33 @@ const SystemConfiguration = () => {
             </div>
 
             <div>
-              <label className="block text-sm font-medium text-gray-700 mb-1">Frequency</label>
-              <select
+              <label className="block text-sm font-medium text-gray-700 mb-1">Frequency{" "}
+                <span className="mdi mdi-asterisk text-[10px] text-danger"></span></label>
+              <Select
                 value={editFormData.frequency}
-                onChange={(e) => handleEditChange("frequency", e.target.value)}
-                className="w-full border border-gray-300 rounded-md px-3 py-2"
-                required
+                onValueChange={(value) => handleEditChange("frequency", value)}
+                position="popper"
               >
-                <option value="">Select Frequency</option>
-                {["One-Time", "Daily", "Weekly", "Monthly", "Quarterly", "Yearly", "Custom"].map(
-                  (opt) => (
-                    <option key={opt} value={opt}>
-                      {opt}
-                    </option>
-                  )
-                )}
-              </select>
+                <SelectTrigger className="w-full">
+                  <SelectValue placeholder="Select Frequency" />
+                </SelectTrigger>
+                <SelectContent className="max-h-60 scroll-smooth overflow-y-auto z-50" side="bottom" align="start" avoidCollisions={false}>
+                  {["One-Time", "Daily", "Weekly", "Monthly", "Quarterly", "Yearly", "Custom"].map(
+                    (opt) => (
+                      <SelectItem key={opt} value={opt} className="whitespace-normal break-words">
+                        {opt}
+                      </SelectItem>
+                    )
+                  )}
+                </SelectContent>
+              </Select>
             </div>
 
             {editFormData.frequency === "Custom" && (
               <div>
                 <label className="block text-sm font-medium text-gray-700 mb-1">
-                  Custom Frequency Date
+                  Custom Frequency Date{" "}
+                  <span className="mdi mdi-asterisk text-[10px] text-danger"></span>
                 </label>
                 <input
                   type="date"

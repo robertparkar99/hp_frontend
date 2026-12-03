@@ -3,7 +3,7 @@
 import React, { useState, useEffect } from 'react';
 import DataTable from 'react-data-table-component';
 import { saveAs } from 'file-saver';
-
+import Icon from '@/components/AppIcon';
 import Button from "@/components/taskComponent/ui/Button";
 import {
   Dialog,
@@ -12,6 +12,13 @@ import {
   DialogTitle,
   DialogFooter,
 } from "@/components/ui/dialog";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import dynamic from 'next/dynamic';
 
 const ExcelExportButton = dynamic(
@@ -37,7 +44,7 @@ const SystemConfiguration = () => {
     location: '',
     misconductType: '',
     description: '',
-    witnessIds: [],
+    witnessIds: '',
     actionTaken: '',
     remarks: '',
   });
@@ -48,7 +55,7 @@ const SystemConfiguration = () => {
     location: '',
     misconductType: '',
     description: '',
-    witnessIds: [],
+    witnessIds: '',
     actionTaken: '',
     remarks: '',
   });
@@ -84,29 +91,68 @@ const SystemConfiguration = () => {
   }, [sessionData.url, sessionData.token]);
 
   // ✅ Fetch departments
+  // const fetchDepartments = async () => {
+  //   try {
+  //     const res = await fetch(
+  //       `${sessionData.url}/table_data?table=hrms_departments&filters[sub_institute_id]=${sessionData.sub_institute_id}&filters[status]=1`
+  //     );
+  //     const data = await res.json();
+  //     if (Array.isArray(data)) {
+  //       setDepartmentOptions(
+  //         data.map((dept) => ({
+  //           id: dept.id,
+  //           name: dept.department || 'Unnamed',
+  //         }))
+  //       );
+  //     }
+  //   } catch (error) {
+  //     console.error('❌ Error fetching departments:', error);
+  //   }
+  // };
+
   const fetchDepartments = async () => {
     try {
       const res = await fetch(
-        `${sessionData.url}/table_data?table=hrms_departments&filters[sub_institute_id]=${sessionData.sub_institute_id}&filters[status]=1`
+        `${sessionData.url}/api/jobroles-by-department?sub_institute_id=${sessionData.sub_institute_id}`
       );
-      const data = await res.json();
-      if (Array.isArray(data)) {
-        setDepartmentOptions(
-          data.map((dept) => ({
-            id: dept.id,
-            name: dept.department || 'Unnamed',
-          }))
-        );
+
+      const json = await res.json();
+
+      console.log("Fetched departments:", json);
+
+      if (json.status && json.data && typeof json.data === "object") {
+
+        // Convert department_name → id mapping
+        const departmentList = Object.keys(json.data)
+          .map((deptName) => {
+            const deptArr = json.data[deptName];
+
+            if (Array.isArray(deptArr) && deptArr.length > 0) {
+              return {
+                id: deptArr[0].department_id,   // ✔ Correct department ID
+                name: deptArr[0].department_name, // ✔ Correct department name
+              };
+            }
+            return null;
+          })
+          .filter(Boolean);
+
+        setDepartmentOptions(departmentList);
+      } else {
+        setDepartmentOptions([]);
       }
     } catch (error) {
-      console.error('❌ Error fetching departments:', error);
+      console.error("❌ Error fetching departments:", error);
+      setDepartmentOptions([]);
     }
   };
+
+
 
   // ✅ Fetch employees
   const fetchUsers = async (departmentId = '') => {
     try {
-      let url = `${sessionData.url}/table_data?table=tbluser&filters[sub_institute_id]=${sessionData.sub_institute_id}&filters[status]=1`;
+      let url = `${sessionData.url}/table_data?table=tbluser&token=${sessionData.token}&filters[sub_institute_id]=${sessionData.sub_institute_id}&filters[status]=1`;
       if (departmentId) {
         url += `&filters[department_id]=${departmentId}`;
       }
@@ -132,7 +178,7 @@ const SystemConfiguration = () => {
   // ✅ Fetch employees for edit form
   const fetchEditUsers = async (departmentId = '') => {
     try {
-      let url = `${sessionData.url}/table_data?table=tbluser&filters[sub_institute_id]=${sessionData.sub_institute_id}&filters[status]=1`;
+      let url = `${sessionData.url}/table_data?table=tbluser&token=${sessionData.token}&filters[sub_institute_id]=${sessionData.sub_institute_id}&filters[status]=1`;
       if (departmentId) {
         url += `&filters[department_id]=${departmentId}`;
       }
@@ -168,7 +214,7 @@ const SystemConfiguration = () => {
   // ✅ Fetch witnesses
   const fetchwitness = async () => {
     try {
-      let url = `${sessionData.url}/table_data?table=tbluser&filters[sub_institute_id]=${sessionData.sub_institute_id}&filters[status]=1`;
+      let url = `${sessionData.url}/table_data?table=tbluser&token=${sessionData.token}&filters[sub_institute_id]=${sessionData.sub_institute_id}&filters[status]=1`;
       const res = await fetch(url);
       const data = await res.json();
       if (Array.isArray(data)) {
@@ -371,7 +417,7 @@ const SystemConfiguration = () => {
           } else {
             val = (item[key] || "").toString();
           }
-          
+
           return val.toString().toLowerCase().includes(filters[key]);
         });
       }
@@ -433,7 +479,7 @@ const SystemConfiguration = () => {
           location: '',
           misconductType: '',
           description: '',
-          witnessIds: [],
+          witnessIds: '',
           actionTaken: '',
           remarks: '',
         });
@@ -650,15 +696,17 @@ const SystemConfiguration = () => {
         <div className="flex space-x-2">
           <button
             onClick={() => row.id && handleEditClick(row.id)}
-            className="bg-blue-500 hover:bg-blue-700 text-white text-xs py-1 px-2 rounded"
+            className="bg-blue-500 hover:bg-blue-700 text-white text-xs py-2 px-2 rounded"
           >
-            <span className="mdi mdi-pencil"></span>
+
+            <Icon name="Edit" size={14} />
           </button>
           <button
             onClick={() => row.id && handleDeleteClick(row.id)}
-            className="bg-red-500 hover:bg-red-700 text-white text-xs py-1 px-2 rounded"
+            className="bg-red-500 hover:bg-red-700 text-white text-xs py-2 px-2 rounded"
           >
-            <span className="mdi mdi-delete"></span>
+
+            <Icon name="Trash2" size={14} />
           </button>
         </div>
       ),
@@ -691,6 +739,35 @@ const SystemConfiguration = () => {
     },
   };
 
+  // Create maps for display names
+  const departmentMap = {};
+  departmentOptions.forEach(dept => {
+    departmentMap[dept.id] = dept.name;
+  });
+
+  const userMap = {};
+  [...userOptions, ...witnessOptions].forEach(user => {
+    userMap[user.id] = user.name;
+  });
+
+  const displayData = filteredData.length > 0 ? filteredData : dataList;
+
+  // Create formatted data for print and export with display names
+  const formattedData = displayData.map((row, index) => ({
+    "Sr No.": index + 1,
+    "Department": departmentMap[row.department_id] || row.department_name || "",
+    "Employee": userMap[row.employee_id] || row.employee_name || "",
+    "Incident Date-Time": row.incident_datetime || "",
+    "Location": row.location || "",
+    "Misconduct Type": row.misconduct_type || "",
+    "Description": row.description || "",
+    "Witnesses": userMap[row.witness_id] || row.witness_name || "",
+    "Action Taken": row.action_taken || "",
+    "Remarks": row.remarks || "",
+    "Reported By Name": userMap[row.user_id] || row.reported_by_name || "",
+    "Date of Report": row.date_of_report || row.created_date || "",
+  }));
+
   return (
     <div className="max-w-6xl mx-auto px-4 py-8">
       {/* Form */}
@@ -698,40 +775,61 @@ const SystemConfiguration = () => {
 
         {/* Department */}
 
-        <div>
-          <label className="block text-sm font-medium text-gray-700 mb-1">Department</label>
-          <select
+        <div id="disciplinary-department">
+          <label className="block text-sm font-medium text-gray-700 mb-1">Department{" "}
+            <span className="mdi mdi-asterisk text-[10px] text-danger"></span></label>
+          <Select
             value={formData.departmentId}
-            onChange={(e) => handleChange('departmentId', e.target.value)}
-            className="w-full border border-gray-300 rounded-md px-3 py-2"
+            onValueChange={(val) => handleChange("departmentId", val)}
             required
           >
-            <option value="">Select Department</option>
-            {departmentOptions.map((dept) => (
-              <option key={dept.id} value={dept.id}>{dept.name}</option>
-            ))}
-          </select>
+            <SelectTrigger className="w-full">
+              <SelectValue placeholder="Select Department" />
+            </SelectTrigger>
+
+            <SelectContent className="max-h-60 max-w-85">
+              {departmentOptions.map((dept) => (
+                <SelectItem
+                  key={dept.id}
+                  value={String(dept.id)}
+                >
+                  {dept.name}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+
         </div>
 
         {/* Employee */}
-        <div>
-          <label className="block text-sm font-medium text-gray-700 mb-1">Employee</label>
-          <select
+        <div id="disciplinary-employee">
+          <label className="block text-sm font-medium text-gray-700 mb-1">Assigned To{" "}
+            <span className="mdi mdi-asterisk text-[10px] text-danger"></span></label>
+          <Select
             value={formData.employeeId}
-            onChange={(e) => handleChange('employeeId', e.target.value)}
-            className="w-full border border-gray-300 rounded-md px-3 py-2"
+            onValueChange={(val) => handleChange("employeeId", val)}
             required
           >
-            <option value="">Select Employee</option>
-            {userOptions.map((user) => (
-              <option key={user.id} value={user.id}>{user.name}</option>
-            ))}
-          </select>
+            <SelectTrigger className="w-full border border-gray-300 rounded-md px-3 py-2">
+              <SelectValue placeholder="Select Employee" />
+            </SelectTrigger>
+            <SelectContent className="max-h-60">
+              {userOptions.map((user) => (
+                <SelectItem
+                  key={user.id}
+                  value={String(user.id)}
+                >
+                  {user.name}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
         </div>
 
         {/* Incident Date-Time */}
-        <div>
-          <label className="block text-sm font-medium text-gray-700 mb-1">Incident Date-Time</label>
+        <div id="disciplinary-datetime">
+          <label className="block text-sm font-medium text-gray-700 mb-1">Incident Date-Time{" "}
+            <span className="mdi mdi-asterisk text-[10px] text-danger"></span></label>
           <input
             type="datetime-local"
             value={formData.incidentDateTime}
@@ -742,8 +840,9 @@ const SystemConfiguration = () => {
         </div>
 
         {/* Location */}
-        <div>
-          <label className="block text-sm font-medium text-gray-700 mb-1">Location</label>
+        <div id="disciplinary-location">
+          <label className="block text-sm font-medium text-gray-700 mb-1">Location{" "}
+            <span className="mdi mdi-asterisk text-[10px] text-danger"></span></label>
           <input
             type="text"
             value={formData.location}
@@ -754,26 +853,31 @@ const SystemConfiguration = () => {
         </div>
 
         {/* Misconduct Type */}
-        <div>
-          <label className="block text-sm font-medium text-gray-700 mb-1">Type of Misconduct</label>
-          <select
+        <div id="disciplinary-misconduct">
+          <label className="block text-sm font-medium text-gray-700 mb-1">Type of Misconduct{" "}
+            <span className="mdi mdi-asterisk text-[10px] text-danger"></span></label>
+          <Select
             value={formData.misconductType}
-            onChange={(e) => handleChange('misconductType', e.target.value)}
-            className="w-full border border-gray-300 rounded-md px-3 py-2"
+            onValueChange={(val) => handleChange("misconductType", val)}
             required
-            >
-            <option value="">Select Type</option>
-            <option value="Late Arrival">Late Arrival</option>
-            <option value="Absenteeism">Absenteeism</option>
-            <option value="Misbehavior">Misbehavior</option>
-            <option value="Violation of Policy">Violation of Policy</option>
-            <option value="Others">Others</option>
-          </select>
+          >
+            <SelectTrigger className="w-full border border-gray-300 rounded-md px-3 py-2">
+              <SelectValue placeholder="Select Type" />
+            </SelectTrigger>
+            <SelectContent className="max-h-60">
+              <SelectItem value="Late Arrival">Late Arrival</SelectItem>
+              <SelectItem value="Absenteeism">Absenteeism</SelectItem>
+              <SelectItem value="Misbehavior">Misbehavior</SelectItem>
+              <SelectItem value="Violation of Policy">Violation of Policy</SelectItem>
+              <SelectItem value="Others">Others</SelectItem>
+            </SelectContent>
+          </Select>
         </div>
 
         {/* Description */}
-        <div className="md:col-span-3">
-          <label className="block text-sm font-medium text-gray-700 mb-1">Description of Incident</label>
+        <div className="md:col-span-3" id="disciplinary-description">
+          <label className="block text-sm font-medium text-gray-700 mb-1">Description of Incident{" "}
+            <span className="mdi mdi-asterisk text-[10px] text-danger"></span></label>
           <textarea
             value={formData.description}
             onChange={(e) => handleChange('description', e.target.value)}
@@ -785,46 +889,56 @@ const SystemConfiguration = () => {
         {/* Witnesses & Action Taken */}
         <div className="md:col-span-3 grid grid-cols-1 md:grid-cols-2 gap-4">
           {/* Witnesses */}
-          <div>
+          <div id="disciplinary-witness">
             <label className="block text-sm font-medium text-gray-700 mb-1">
               Witness
             </label>
-            <select
-              value={formData.witnessIds || ""}
-              onChange={(e) => handleChange("witnessIds", e.target.value)}
-              className="w-full border border-gray-300 rounded-md px-3 py-2"
+            <Select
+              value={formData.witnessIds}
+              onValueChange={(val) => handleChange("witnessIds", val)}
             >
-              <option value="">Select Witness</option>
-              {witnessOptions.map((user) => (
-                <option key={user.id} value={user.id}>
-                  {user.name}
-                </option>
-              ))}
-            </select>
+              <SelectTrigger className="w-full border border-gray-300 rounded-md px-3 py-2">
+                <SelectValue placeholder="Select Witness" />
+              </SelectTrigger>
+              <SelectContent className="max-h-60">
+                {witnessOptions.map((user) => (
+                  <SelectItem
+                    key={user.id}
+                    value={String(user.id)}
+                  >
+                    {user.name}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
           </div>
 
 
           {/* Action Taken */}
-          <div>
-            <label className="block text-sm font-medium text-gray-700 mb-1">Action Taken</label>
-            <select
+          <div id="disciplinary-action">
+            <label className="block text-sm font-medium text-gray-700 mb-1">Action Taken{" "}
+              <span className="mdi mdi-asterisk text-[10px] text-danger"></span></label>
+            <Select
               value={formData.actionTaken}
-              onChange={(e) => handleChange('actionTaken', e.target.value)}
-              className="w-full border border-gray-300 rounded-md px-3 py-2"
+              onValueChange={(val) => handleChange("actionTaken", val)}
               required
             >
-              <option value="">Select Action</option>
-              <option value="Warning">Warning</option>
-              <option value="Suspension">Suspension</option>
-              <option value="Termination">Termination</option>
-              <option value="Counseling">Counseling</option>
-              <option value="Others">Others</option>
-            </select>
+              <SelectTrigger className="w-full border border-gray-300 rounded-md px-3 py-2">
+                <SelectValue placeholder="Select Action" />
+              </SelectTrigger>
+              <SelectContent className="max-h-60">
+                <SelectItem value="Warning">Warning</SelectItem>
+                <SelectItem value="Suspension">Suspension</SelectItem>
+                <SelectItem value="Termination">Termination</SelectItem>
+                <SelectItem value="Counseling">Counseling</SelectItem>
+                <SelectItem value="Others">Others</SelectItem>
+              </SelectContent>
+            </Select>
           </div>
         </div>
 
         {/* Remarks */}
-        <div className="md:col-span-3">
+        <div className="md:col-span-3" id="disciplinary-remarks">
           <label className="block text-sm font-medium text-gray-700 mb-1">Remarks</label>
           <textarea
             value={formData.remarks}
@@ -834,7 +948,7 @@ const SystemConfiguration = () => {
         </div>
 
         {/* Submit */}
-        <div className="col-span-1 md:col-span-3 flex justify-center">
+        <div className="col-span-1 md:col-span-3 flex justify-center" id="disciplinary-submit-btn">
           <button type="submit" className="px-8 py-2 rounded-full text-white font-semibold bg-gradient-to-r from-blue-500 to-blue-700">
             Submit
           </button>
@@ -842,14 +956,14 @@ const SystemConfiguration = () => {
       </form>
 
       {/* Data Table */}
-      <div className="mt-2">
-        <div className="flex justify-between items-center mb-4 py-4">
-          <div className="space-x-4">
+      <div className="mt-2 w-full overflow-hidden" id="disciplinary-data-table">
+        <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between mb-4 py-4 gap-4 w-full">
+          <div className="flex items-center gap-4 w-full sm:w-auto">
             {/* Pagination controls if needed */}
           </div>
-          <div className="flex space-x-2">
+          <div className="flex items-center gap-2 flex-nowrap flex-shrink-0" id="disciplinary-export-buttons">
             <PrintButton
-              data={filteredData.length > 0 ? filteredData : dataList}
+              data={formattedData}
               title="Incident Reports"
               excludedFields={["id"]}
               buttonText={
@@ -859,7 +973,7 @@ const SystemConfiguration = () => {
               }
             />
             <ExcelExportButton
-              sheets={[{ data: filteredData.length > 0 ? filteredData : dataList, sheetName: "Incident Reports" }]}
+              sheets={[{ data: formattedData, sheetName: "Incident Reports" }]}
               fileName="incident_reports"
               buttonText={
                 <>
@@ -868,7 +982,7 @@ const SystemConfiguration = () => {
               }
             />
             <PdfExportButton
-              data={filteredData.length > 0 ? filteredData : dataList}
+              data={formattedData}
               fileName="incident_reports"
               buttonText={
                 <>
@@ -900,39 +1014,57 @@ const SystemConfiguration = () => {
           <form onSubmit={handleUpdate} className="grid grid-cols-1 md:grid-cols-3 gap-6 mt-4 p-4">
             {/* Department */}
             <div>
-              <label className="block text-sm font-medium text-gray-700 mb-1">Department</label>
-              <select
+              <label className="block text-sm font-medium text-gray-700 mb-1">Department{" "}
+                <span className="mdi mdi-asterisk text-[10px] text-danger"></span></label>
+              <Select
                 value={editFormData.departmentId}
-                onChange={(e) => handleEditChange('departmentId', e.target.value)}
-                className="w-full border border-gray-300 rounded-md px-3 py-2"
+                onValueChange={(val) => handleEditChange("departmentId", val)}
                 required
               >
-                <option value="">Select Department</option>
-                {departmentOptions.map((dept) => (
-                  <option key={dept.id} value={dept.id}>{dept.name}</option>
-                ))}
-              </select>
+                <SelectTrigger className="w-full border border-gray-300 rounded-md px-3 py-2">
+                  <SelectValue placeholder="Select Department" />
+                </SelectTrigger>
+                <SelectContent className="max-h-60">
+                  {departmentOptions.map((dept) => (
+                    <SelectItem
+                      key={dept.id}
+                      value={String(dept.id)}
+                    >
+                      {dept.name}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
             </div>
 
             {/* Employee */}
             <div>
               <label className="block text-sm font-medium text-gray-700 mb-1">Employee</label>
-              <select
+              <Select
                 value={editFormData.employeeId}
-                onChange={(e) => handleEditChange('employeeId', e.target.value)}
-                className="w-full border border-gray-300 rounded-md px-3 py-2"
+                onValueChange={(val) => handleEditChange("employeeId", val)}
                 required
               >
-                <option value="">Select Employee</option>
-                {editUserOptions.map((user) => (
-                  <option key={user.id} value={user.id}>{user.name}</option>
-                ))}
-              </select>
+                <SelectTrigger className="w-full border border-gray-300 rounded-md px-3 py-2">
+                  <SelectValue placeholder="Select Employee" />
+                </SelectTrigger>
+                <SelectContent className="max-h-60">
+                  {editUserOptions.map((user) => (
+                    <SelectItem
+                      key={user.id}
+                      value={String(user.id)}
+                    >
+                      {user.name}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
             </div>
 
             {/* Incident Date-Time */}
             <div>
-              <label className="block text-sm font-medium text-gray-700 mb-1">Incident Date-Time</label>
+              <label className="block text-sm font-medium text-gray-700 mb-1">Incident Date-Time{" "}
+                <span className="mdi mdi-asterisk text-[10px] text-danger"></span></label>
               <input
                 type="datetime-local"
                 value={editFormData.incidentDateTime}
@@ -944,7 +1076,8 @@ const SystemConfiguration = () => {
 
             {/* Location */}
             <div>
-              <label className="block text-sm font-medium text-gray-700 mb-1">Location</label>
+              <label className="block text-sm font-medium text-gray-700 mb-1">Location{" "}
+                <span className="mdi mdi-asterisk text-[10px] text-danger"></span></label>
               <input
                 type="text"
                 value={editFormData.location}
@@ -956,25 +1089,30 @@ const SystemConfiguration = () => {
 
             {/* Misconduct Type */}
             <div>
-              <label className="block text-sm font-medium text-gray-700 mb-1">Type of Misconduct</label>
-              <select
+              <label className="block text-sm font-medium text-gray-700 mb-1">Type of Misconduct{" "}
+                <span className="mdi mdi-asterisk text-[10px] text-danger"></span></label>
+              <Select
                 value={editFormData.misconductType}
-                onChange={(e) => handleEditChange('misconductType', e.target.value)}
-                className="w-full border border-gray-300 rounded-md px-3 py-2"
+                onValueChange={(val) => handleEditChange("misconductType", val)}
                 required
               >
-                <option value="">Select Type</option>
-                <option value="Late Arrival">Late Arrival</option>
-                <option value="Absenteeism">Absenteeism</option>
-                <option value="Misbehavior">Misbehavior</option>
-                <option value="Violation of Policy">Violation of Policy</option>
-                <option value="Others">Others</option>
-              </select>
+                <SelectTrigger className="w-full border border-gray-300 rounded-md px-3 py-2">
+                  <SelectValue placeholder="Select Type" />
+                </SelectTrigger>
+                <SelectContent className="max-h-60">
+                  <SelectItem value="Late Arrival">Late Arrival</SelectItem>
+                  <SelectItem value="Absenteeism">Absenteeism</SelectItem>
+                  <SelectItem value="Misbehavior">Misbehavior</SelectItem>
+                  <SelectItem value="Violation of Policy">Violation of Policy</SelectItem>
+                  <SelectItem value="Others">Others</SelectItem>
+                </SelectContent>
+              </Select>
             </div>
 
             {/* Description */}
             <div className="md:col-span-3">
-              <label className="block text-sm font-medium text-gray-700 mb-1">Description of Incident</label>
+              <label className="block text-sm font-medium text-gray-700 mb-1">Description of Incident{" "}
+                <span className="mdi mdi-asterisk text-[10px] text-danger"></span></label>
               <textarea
                 value={editFormData.description}
                 onChange={(e) => handleEditChange('description', e.target.value)}
@@ -987,40 +1125,49 @@ const SystemConfiguration = () => {
             <div className="md:col-span-3 grid grid-cols-1 md:grid-cols-2 gap-4">
               {/* Witness */}
               <div>
-                <label className="block text-sm font-medium text-gray-700 mb-1">Witness</label>
-                <select
-                  value={editFormData.witnessIds}   // ensure string
-                  onChange={(e) => handleEditChange("witnessIds", e.target.value)}
-                  className="w-full border border-gray-300 rounded-md px-3 py-2"
+                <label className="block text-sm font-medium text-gray-700 mb-1">Witness{" "}
+                  <span className="mdi mdi-asterisk text-[10px] text-danger"></span></label>
+                <Select
+                  value={editFormData.witnessIds}
+                  onValueChange={(val) => handleEditChange("witnessIds", val)}
                   required
                 >
-                  <option value="">Select Witness</option>
-
-                  {witnessOptions.map((user) => (
-                    <option key={user.id} value={String(user.id)} 
-                    >
-                      {user.name}
-                    </option>
-                  ))}
-                </select>
+                  <SelectTrigger className="w-full border border-gray-300 rounded-md px-3 py-2">
+                    <SelectValue placeholder="Select Witness" />
+                  </SelectTrigger>
+                  <SelectContent className="max-h-60">
+                    {witnessOptions.map((user) => (
+                      <SelectItem
+                        key={user.id}
+                        value={String(user.id)}
+                      >
+                        {user.name}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
               </div>
 
               {/* Action Taken */}
               <div>
-                <label className="block text-sm font-medium text-gray-700 mb-1">Action Taken</label>
-                <select
+                <label className="block text-sm font-medium text-gray-700 mb-1">Action Taken{" "}
+                  <span className="mdi mdi-asterisk text-[10px] text-danger"></span></label>
+                <Select
                   value={editFormData.actionTaken}
-                  onChange={(e) => handleEditChange('actionTaken', e.target.value)}
-                  className="w-full border border-gray-300 rounded-md px-3 py-2"
+                  onValueChange={(val) => handleEditChange("actionTaken", val)}
                   required
                 >
-                  <option value="">Select Action</option>
-                  <option value="Warning">Warning</option>
-                  <option value="Suspension">Suspension</option>
-                  <option value="Termination">Termination</option>
-                  <option value="Counseling">Counseling</option>
-                  <option value="Others">Others</option>
-                </select>
+                  <SelectTrigger className="w-full border border-gray-300 rounded-md px-3 py-2">
+                    <SelectValue placeholder="Select Action" />
+                  </SelectTrigger>
+                  <SelectContent className="max-h-60">
+                    <SelectItem value="Warning">Warning</SelectItem>
+                    <SelectItem value="Suspension">Suspension</SelectItem>
+                    <SelectItem value="Termination">Termination</SelectItem>
+                    <SelectItem value="Counseling">Counseling</SelectItem>
+                    <SelectItem value="Others">Others</SelectItem>
+                  </SelectContent>
+                </Select>
               </div>
             </div>
 

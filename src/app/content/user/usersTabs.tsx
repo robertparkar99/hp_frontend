@@ -3,40 +3,36 @@
 import { useRouter } from "next/navigation";
 import {
   ArrowLeft,
-  Bell,
-  User,
   Upload,
   BadgeCheck,
-  ClipboardList,
+  ListChecks,
   ChartColumnIncreasing,
   Star,
-  Search,
-  Filter,
-  MoreVertical,
-  ListCheck,
-  ListChecks,
   UserRoundSearch,
+  User,
 } from "lucide-react";
 import { useEffect, useState } from "react";
-import JobRoleNew from "../../../components/users/jobroleNew";
-import Skillrating from "../../../components/users/skillRating";
 import JobRoleSkill from "../../../components/users/jobroleSkill";
 import JobRoleTasks from "../../../components/users/jobroleTask";
 import PersonalDetails from "../../../components/users/personalDetails";
 import LOR from "../../../components/users/NewLOR";
 import UploadDoc from "../../../components/users/uploadDoc";
-import { Button } from "@/components/ui/button"; // Make sure you have this
-import { cn } from "@/lib/utils"; // Make sure you have this
+import Skillrating from "../../../components/users/skillRating";
+import { Button } from "@/components/ui/button";
+import { cn } from "@/lib/utils";
 import React from "react";
 import Loading from "@/components/utils/loading";
 import Radar from "@/app/Radar/page";
+import EditEmployeeTour from "./components/EditEmployeeTour";
 
 export default function EditProfilePage() {
   const router = useRouter();
   const [isLoading, setLoading] = useState(true);
+
   const [userDetails, setUserDetails] = useState<any>();
   const [userJobroleSkills, SetUserJobroleSkills] = useState<any[]>([]);
   const [userRatingSkills, SetUserRatingSkills] = useState<any[]>([]);
+  const [userRatedSkills, SetUserRatedSkills] = useState<any[]>([]);
   const [userJobroleLists, SetUserJobroleLists] = useState<any[]>([]);
   const [userLOR, SetUserLOR] = useState<any[]>([]);
   const [SelLORs, setSelLOR] = useState<any[]>([]);
@@ -48,6 +44,12 @@ export default function EditProfilePage() {
   const [clickedUser, setClickedUser] = useState<any>();
   const [activeTab, setActiveTab] = useState("personal-info");
   const [uploadDoc, setdocumentTypeLists] = useState<any>();
+  const [userJobroleComponent, setUserJobroleComponents] = useState<any>();
+  const [userCategory, setUserCategory] = useState<any>("");
+  const [showTour, setShowTour] = useState(false);
+  // near your other states
+  const [fullJobroleData, setFullJobroleData] = useState<any>({});
+
 
   const [sessionData, setSessionData] = useState({
     url: "",
@@ -59,12 +61,14 @@ export default function EditProfilePage() {
     syear: "",
   });
 
+  // Load session + clicked user
   useEffect(() => {
     const userData = localStorage.getItem("userData");
-    const clickedUser = localStorage.getItem("clickedUser");
-    // alert(clickedUser);
-    if (userData && clickedUser) {
-      setClickedUser(clickedUser);
+    const clicked = localStorage.getItem("clickedUser");
+
+    if (userData && clicked) {
+      setClickedUser(clicked);
+
       const {
         APP_URL,
         token,
@@ -74,6 +78,7 @@ export default function EditProfilePage() {
         user_profile_name,
         syear,
       } = JSON.parse(userData);
+
       setSessionData({
         url: APP_URL,
         token,
@@ -81,273 +86,281 @@ export default function EditProfilePage() {
         subInstituteId: sub_institute_id,
         userId: user_id,
         userProfile: user_profile_name,
-        syear: syear,
+        syear,
       });
     }
-  }, [clickedUser]);
+  }, []);
 
+  // Check if tour should start (when navigated from employee directory tour)
   useEffect(() => {
-    if (sessionData.url && sessionData.token) {
-      fetchInitialData();
-    }
-  }, [sessionData.url, sessionData.token]);
+    const triggerTour = sessionStorage.getItem('triggerPageTour');
+    console.log('[Edit Employee] triggerPageTour value:', triggerTour);
 
+    if (triggerTour === 'edit-employee') {
+      console.log('[Edit Employee] Starting page tour automatically');
+      setShowTour(true);
+      // Clean up the flag
+      sessionStorage.removeItem('triggerPageTour');
+    }
+  }, []);
+
+  // Load initial data and NEW Department/Jobrole API
+  useEffect(() => {
+    if (sessionData.url && sessionData.token && clickedUser) {
+      fetchInitialData();
+      fetchDepartmentsAndJobroles(); // NEW API
+    }
+  }, [sessionData]);
+
+  // 🔥 NEW API: Department + Jobrole
+  const fetchDepartmentsAndJobroles = async () => {
+    try {
+      const res = await fetch(
+        `${sessionData.url}/api/jobroles-by-department?sub_institute_id=${sessionData.subInstituteId}`
+      );
+
+      const api = await res.json();
+      console.log("NEW API DATA:", api);
+
+      const deptObject = api.data || {};
+
+      // store full map so child can read department -> jobroles mapping
+      setFullJobroleData(deptObject);
+
+      const departmentList = Object.keys(deptObject);
+      setUserdepartment(departmentList);
+
+      // don't set jobrole list globally here; PersonalDetails will derive based on selected department
+    } catch (error) {
+      console.error("Failed to fetch new dept/jobroles:", error);
+    }
+  };
+
+
+  // Old full user load (jobroleList/department removed)
   const fetchInitialData = async () => {
     setLoading(true);
     try {
       const res = await fetch(
         `${sessionData.url}/user/add_user/${clickedUser}/edit?type=API&token=${sessionData.token}&sub_institute_id=${sessionData.subInstituteId}&org_type=${sessionData.orgType}&syear=${sessionData.syear}`
       );
+
       const data = await res.json();
-      setLoading(false);
+      console.log("FULL USER DATA:", data);
+
       SetUserJobroleSkills(data.jobroleSkills || []);
       SetUserRatingSkills(data.skills || []);
+      SetUserRatedSkills(data.userRatedSkills || []);
       setUserJobroleTask(data.jobroleTasks || []);
-      setUserdepartment(data.departments || []);
-      SetUserJobroleLists(data.jobroleList || []);
       SetUserLOR(data.levelOfResponsbility || []);
       setSelLOR(data.userLevelOfResponsibility || []);
       SetUserProfiles(data.user_profiles || []);
       setUserLists(data.employees || []);
-      // console.log(data);
       setUserDetails(data.data || null);
       setdocumentTypeLists(data.documentTypeLists || []);
       setDocumentLists(data.documentLists || []);
+      setUserJobroleComponents(data.usersJobroleComponent || []);
+      setUserCategory(data.usersJobroleComponent?.jobrole_category || "");
+
+      // ❌ REMOVE OLD DEPT + JOBROLE → we now use NEW API only
+
+      setLoading(false);
     } catch (error) {
       console.error("Failed to fetch initial data:", error);
+      setLoading(false);
     }
   };
 
   const handleGoBack = () => router.back();
 
-  // Tabs: keep ids matching your content rendering logic
+  const handleTourComplete = () => {
+    setShowTour(false);
+  };
+
   const tabs = [
     {
       id: "personal-info",
       label: "Personal Information",
-      logo: "assets/User Details Images/Personal Details.png",
       icon: <User className="mr-2 h-5 w-5 text-slate-700" />,
     },
     {
       id: "upload-docs",
       label: "Upload Document",
-      logo: "assets/User Details Images/Upload Document.jpg",
       icon: <Upload className="mr-2 h-5 w-5 text-slate-700" />,
     },
     {
       id: "jobrole-skill",
       label: "Jobrole Skill",
-      logo: "https://cdn.builder.io/api/v1/image/assets/TEMP/b61c6f56b46586f24e1f40fd22b5f9c187703d2f?width=287",
       icon: <BadgeCheck className="mr-2 h-5 w-5 text-slate-700" />,
     },
     {
       id: "jobrole-tasks",
       label: "Jobrole Tasks",
-      logo: "assets/User Details Images/Jobrole Task.png",
       icon: <ListChecks className="mr-2 h-5 w-5 text-slate-700" />,
     },
     {
       id: "responsibility",
       label: "Level of Responsibility",
-      logo: "assets/User Details Images/Level of Responsibility.png",
       icon: <ChartColumnIncreasing className="mr-2 h-5 w-5 text-slate-700" />,
     },
     {
       id: "skill-rating",
-      label: "Skill Rating",
-      logo: "assets/User Details Images/Skill Rating.jpg",
+      label: "Competency Rating",
       icon: <Star className="mr-2 h-5 w-5 text-slate-700" />,
     },
     {
       id: "Jobrole-Type",
-      label: "Jobole Category",
-      logo: "assets/User Details Images/Skill Rating.jpg",
+      label: "Expected Competancy",
       icon: <UserRoundSearch className="mr-2 h-5 w-5 text-slate-700" />,
     },
   ];
-
-  const [isChecked, setIsChecked] = useState(false);
-
-  const handleCheckboxChange = () => {
-    setIsChecked(!isChecked);
-  };
 
   return (
     <>
       {isLoading ? (
         <Loading />
       ) : (
-        <div className="w-full">
-          {/* Header Row: Back arrow + Logo + Tabs */}
-          <div className="flex justify-between gap-6 items-center py-2 w-full">
-            {/* Back Button + Logo */}
-            <div className="backbuttonx flex items-center gap-3">
-              <button
+        <div className="w-full min-h-screen bg-background flex flex-col rounded-xl">
+
+
+          {/* ================= HEADER ================= */}
+            <div className="border-b border-blue-100" id="edit-employee-header">
+            <div className="flex items-center gap-2 sm:gap-3 px-2 sm:px-3 py-2">
+
+              {/* Back Button */}
+              <button id="edit-employee-back"
                 onClick={handleGoBack}
-                className="text-black"
-                aria-label="Go back"
+                className="shrink-0 text-black"
               >
-                <ArrowLeft size={24} />
+                <ArrowLeft size={18} className="sm:w-5 sm:h-5" />
               </button>
-              {/* <img
-                src={
-                  tabs.find((tab) => tab.id === activeTab)?.logo ||
-                  "default_logo_url"
-                }
-                alt="Logo"
-                className="h-10 w-10 sm:h-12 sm:w-12 lg:h-14 lg:w-14"
-              /> */}
-            </div>
 
-            {/* Tabs */}
-            {/* <div
-              className="
-      flex 
-      overflow-x-auto 
-      lg:overflow-visible 
-      px-2 py-2 
-      rounded-full 
-      border-2 border-blue-100 
-      bg-gradient-to-r from-white via-white to-teal-100 
-      shadow-lg 
-      flex-wrap
-      w-auto
-      lg:w-full
-      lg:justify-center
-      gap-2
-    "
-            >
-              {tabs.map((tab) => (
-                <Button
-                  key={tab.id}
-                  variant="ghost"
-                  onClick={() => setActiveTab(tab.id)}
-                  className={cn(
-                    "rounded-full text-xs sm:text-sm font-semibold whitespace-nowrap transition-all duration-200 min-w-0 flex-shrink-0 flex items-center px-3 py-1",
-                    activeTab === tab.id
-                      ? "bg-emerald-500 text-white [&>svg]:text-white shadow-md hover:bg-emerald-500"
-                      : "hover:bg-slate-50"
-                  )}
-                >
-                  {React.cloneElement(tab.icon, {
-                    className: cn(
-                      "mr-1",
-                      activeTab === tab.id ? "text-white" : "text-slate-700"
-                    ),
-                  })}
-                  {tab.label}
-                </Button>
-              ))}
-            </div> */}
-            <div
-              className="
-    flex 
-    overflow-x-auto 
-    lg:overflow-visible 
-    px-1 py-1 
-    rounded-full 
-    border-2 border-blue-100 
-    bg-gradient-to-r from-white via-white to-teal-100 
-    shadow-lg 
-    w-full
-    justify-start
-    lg:justify-center
-    gap-2
-  "
-            >
-              {tabs.map((tab) => (
-                <Button
-                  key={tab.id}
-                  variant="ghost"
-                  onClick={() => setActiveTab(tab.id)}
-                  className={cn(
-                    "rounded-full text-xs sm:text-xs font-medium whitespace-nowrap transition-all duration-200 flex items-center px-2 sm:px-3 py-1 sm:py-1.5 min-w-fit",
-                    activeTab === tab.id
-                      ? "bg-emerald-500 text-white [&>svg]:text-white shadow-md hover:bg-emerald-500"
-                      : "hover:bg-slate-50"
-                  )}
-                >
-                  {React.cloneElement(tab.icon, {
-                    className: cn(
-                      "mr-1 text-xs sm:text-base",
-                      activeTab === tab.id ? "text-white" : "text-slate-700"
-                    ),
-                  })}
-                  <span className="truncate">{tab.label}</span>
-                </Button>
-              ))}
+
+              {/* Tabs Scroll Area */}
+              <div className="flex-1 overflow-x-auto scrollbar-hide"  id="edit-employee-tabs">
+                <div className="flex justify-start">
+                  <div
+                    className="bg-white
+        inline-flex items-center
+        pl-1 sm:pl-2 pr-2 sm:pr-4 py-1 sm:py-1.5
+        rounded-full
+        border border-blue-200
+        bg-gradient-to-r from-white to-[#D9FFF6]
+        w-full sm:max-w-screen-lg
+      "
+                  >
+                    {tabs.map((tab) => (
+                      <button
+                        key={tab.id}  id={`tab-${tab.id}`}
+                        onClick={() => setActiveTab(tab.id)}
+                        className={cn(
+                          `
+            flex items-center gap-1 sm:gap-1.5
+            whitespace-nowrap
+            rounded-full
+            transition-all
+            text-[10px] sm:text-[11px] md:text-[12.5px] font-medium
+
+            px-1.5 sm:px-2 md:px-3 py-1 sm:py-1.5
+            `,
+                          activeTab === tab.id
+                            ? "bg-emerald-500 text-white shadow"
+                            : "text-slate-700 hover:bg-white"
+                        )}
+                      >
+                        {React.cloneElement(tab.icon, {
+                          className: cn(
+                            "h-3 w-3 sm:h-3.5 sm:w-3.5",
+                            activeTab === tab.id ? "text-white" : "text-slate-600"
+                          ),
+                        })}
+                        <span className="leading-none hidden sm:inline">{tab.label}</span>
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              </div>
+
             </div>
           </div>
 
-          {/* Controls row under tabs, aligned right */}
-          <div className="flex justify-end items-center gap-6 px-8 py-2">
-            {/* Toggle button */}
-            {/* <label className='flex cursor-pointer select-none items-center'>
-                                    <div className='relative'>
-                                        <input
-                                            type='checkbox'
-                                            checked={isChecked}
-                                            onChange={handleCheckboxChange}
-                                            className='sr-only focus:ring-0 focus:ring-offset-0 focus:outline-none'
-                                        />
-                                        <div className={`block h-[26px] w-[50px] rounded-full ${isChecked ? 'bg-emerald-500' : 'bg-[#E8EAEA]'}`}></div>
-                                        <div className={`dot absolute ${isChecked ? 'left-7' : 'left-1'} top-1 h-[18px] w-[18px] rounded-full bg-white transition`}></div>
-                                    </div>
-                                </label> */}
-            {/* Search icon */}
-            {/* <span>
-                                    <Search className="h-6 w-6 text-gray-700" />
-                                </span> */}
-            {/* Filter icon */}
-            {/* <span>
-                                    <Filter className="h-6 w-6 text-gray-700" />
-                                </span> */}
-            {/* More icon */}
-            {/* <span>
-                                    <MoreVertical className="h-6 w-6 text-gray-700" />
-                                </span> */}
-          </div>
 
-          {/* Divider */}
-          <div className="w-full h-[1px] bg-gray-300 my-2" />
+          {/* ================= CONTENT SECTION ================= */}
+          <div className="flex-1 px-2 sm:px-4 py-3 sm:py-4 w-full overflow-x-hidden">
 
-          {/* Content */}
-          <div className="p-4 text-[13px]">
             {activeTab === "personal-info" && (
-              <PersonalDetails
+
+                <div id="content-personal-info">
+                  <PersonalDetails
                 userDetails={userDetails}
                 userdepartment={userdepartment}
                 userJobroleLists={userJobroleLists}
+                fullJobroleData={fullJobroleData}
                 userLOR={userLOR}
                 userProfiles={userProfiles}
                 userLists={userLists}
                 sessionData={sessionData}
                 onUpdate={fetchInitialData}
               />
+              </div>
             )}
+
             {activeTab === "upload-docs" && (
-              <UploadDoc
-                uploadDoc={uploadDoc}
-                sessionData={sessionData}
-                clickedID={clickedUser}
-                documentLists={documentLists}
-              />
+                <div id="content-upload-docs">
+                  <UploadDoc
+                    uploadDoc={uploadDoc}
+                    sessionData={sessionData}
+                    clickedID={clickedUser}
+                    documentLists={documentLists}
+                  />
+                </div>
             )}
+
             {activeTab === "jobrole-skill" && (
-              <JobRoleSkill userJobroleSkills={userJobroleSkills} />
+                <div id="content-jobrole-skill">
+                  <JobRoleSkill userJobroleSkills={userJobroleSkills} />
+                </div>
             )}
+
             {activeTab === "jobrole-tasks" && (
-              <JobRoleTasks userJobroleTask={userJobroleTask} />
+                <div id="content-jobrole-tasks">
+                  <JobRoleTasks userJobroleTask={userJobroleTask} />
+                </div>
             )}
-            {activeTab === "responsibility" && <LOR SelLOR={SelLORs} />}
-            {/* {activeTab === 'skill-rating' && <div>Skill Rating Content</div>} */}
+
+            {activeTab === "responsibility" && (
+                <div id="content-responsibility">
+                  <LOR SelLOR={SelLORs} />
+                </div>
+            )}
+
             {activeTab === "skill-rating" && (
-              <Skillrating skills={userRatingSkills} clickedUser={clickedUser} />
+                <div id="content-skill-rating">
+                  <Skillrating
+                    skills={userRatingSkills}
+                    clickedUser={clickedUser}
+                    userRatedSkills={userRatedSkills}
+                    userJobroleSkills={userJobroleSkills}
+                    userDetails={userDetails}
+                  />
+                </div>
             )}
-            {activeTab === "Jobrole-Type" && <Radar />}
+
+            {activeTab === "Jobrole-Type" && (
+                <div id="content-competency">
+                  <Radar
+                    usersJobroleComponent={userJobroleComponent}
+                    userCategory={userCategory}
+                  />
+                </div>
+            )}
           </div>
         </div>
       )}
+
+      {/* Tour Component */}
+      {showTour && <EditEmployeeTour onComplete={handleTourComplete} onSwitchView={setActiveTab} />}
     </>
   );
+
 }

@@ -34,7 +34,73 @@ export default function AddUserModal({
 
   const [fetchedUserProfiles, setFetchedUserProfiles] = useState(initialUserProfiles);
   const [loadingProfiles, setLoadingProfiles] = useState(false);
+  const [existingEmails, setExistingEmails] = useState([]);
 
+  const [deptJobroles, setDeptJobroles] = useState([]);
+  const [jobrolesByDept, setJobrolesByDept] = useState([]);
+
+  useEffect(() => {
+    const fetchDeptAndJobroles = async () => {
+      try {
+        const res = await fetch(`${sessionData.APP_URL}/api/jobroles-by-department?sub_institute_id=${sessionData.sub_institute_id}`);
+        const json = await res.json();
+
+        const data = json?.data || {};
+
+        // Create Department List
+        const departments = Object.keys(data).map((deptName) => {
+          const firstJob = data[deptName][0];
+          return {
+            id: firstJob.department_id,
+            name: deptName
+          };
+        });
+
+        setDeptJobroles(departments);
+        setJobrolesByDept(data);
+
+      } catch (error) {
+        console.error("Error fetching departments/jobroles:", error);
+      }
+    };
+
+    if (sessionData?.sub_institute_id) {
+      fetchDeptAndJobroles();
+    }
+  }, [sessionData]);
+
+
+  // Fetch existing users' emails for validation
+  useEffect(() => {
+    if (!sessionData?.APP_URL) return;
+
+    const fetchExistingEmails = async () => {
+      try {
+        const response = await fetch(
+          `${sessionData.APP_URL}/table_data?table=tbluser&token=${sessionData.token}&filters[sub_institute_id]=${sessionData.sub_institute_id || 1}`,
+          {
+            method: "GET",
+            headers: { Accept: "application/json" },
+          }
+        );
+
+        if (!response.ok) throw new Error("Failed to fetch existing users");
+
+        const result = await response.json();
+
+        // Extract emails from existing users
+        const emails = result.map(user => user.email?.toLowerCase().trim());
+        setExistingEmails(emails || []);
+      } catch (error) {
+        console.error("Error fetching existing emails:", error);
+        setExistingEmails([]);
+      }
+    };
+
+    fetchExistingEmails();
+  }, [sessionData]);
+
+  // Fetch user profiles
   useEffect(() => {
     if (!sessionData?.APP_URL) return;
 
@@ -53,8 +119,6 @@ export default function AddUserModal({
         if (!response.ok) throw new Error("Failed to fetch profiles");
 
         const result = await response.json();
-
-        // ✅ Your API already returns an array of objects
         setFetchedUserProfiles(result || []);
       } catch (error) {
         console.error("Error fetching user profiles:", error);
@@ -126,6 +190,7 @@ export default function AddUserModal({
   });
 
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [emailError, setEmailError] = useState("");
 
   const handleInputChange = (section, field, value) => {
     setFormData((prev) => ({
@@ -135,6 +200,17 @@ export default function AddUserModal({
         [field]: value,
       },
     }));
+
+    // Clear email error when user starts typing
+    if (field === "email") {
+      setEmailError("");
+    }
+  };
+
+  // Email validation function
+  const validateEmail = (email) => {
+    const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+    return emailRegex.test(email);
   };
 
   const handleCheckboxChange = (day) => {
@@ -159,8 +235,26 @@ export default function AddUserModal({
     }
   };
 
+  const checkEmailExists = (email) => {
+    const normalizedEmail = email.toLowerCase().trim();
+    return existingEmails.includes(normalizedEmail);
+  };
+
   const handleSubmit = async (e) => {
     e.preventDefault();
+
+    // Validate email format
+    if (!validateEmail(formData.personal.email)) {
+      alert("Please enter a valid email address.");
+      return;
+    }
+
+    // Check if email already exists
+    if (checkEmailExists(formData.personal.email)) {
+      alert("An employee with this email address already exists. Please use a different email.");
+      return;
+    }
+
     setIsSubmitting(true);
 
     try {
@@ -173,9 +267,8 @@ export default function AddUserModal({
       formDataToSend.append("created_by", sessionData.user_id || "");
 
       formDataToSend.append("name_suffix", formData.personal.name_suffix);
-      formDataToSend.append("user_name", formData.personal.first_name); // required
+      formDataToSend.append("user_name", formData.personal.first_name);
       formDataToSend.append("first_name", formData.personal.first_name);
-
       formDataToSend.append("middle_name", formData.personal.middle_name);
       formDataToSend.append("last_name", formData.personal.last_name);
       formDataToSend.append("email", formData.personal.email);
@@ -186,7 +279,7 @@ export default function AddUserModal({
       formDataToSend.append("allocated_standards", formData.personal.jobrole);
       formDataToSend.append("subject_ids", formData.personal.responsibility_level);
       formDataToSend.append("gender", formData.personal.gender);
-      formDataToSend.append("user_profile_id", formData.personal.user_profile_id); // required
+      formDataToSend.append("user_profile_id", formData.personal.user_profile_id);
       formDataToSend.append("join_year", formData.personal.join_year);
       formDataToSend.append("status", formData.personal.status);
 
@@ -233,10 +326,7 @@ export default function AddUserModal({
       formDataToSend.append("ifsc_code", formData.deposit.ifsc);
       formDataToSend.append("amount", formData.deposit.amount);
       formDataToSend.append("transfer_type", formData.deposit.transfer_type);
-
-      formDataToSend.append("jobtitle_id", "0");
-      formDataToSend.append("load", "6");
-      formDataToSend.append("department_id", "1");
+      // formDataToSend.append("jobtitle_id", formData.personal.jobrole);
       formDataToSend.append("submit", "Update");
 
       const response = await fetch(
@@ -263,12 +353,10 @@ export default function AddUserModal({
 
   return (
     <Dialog open={isOpen} onOpenChange={setIsOpen}>
-      <DialogContent className="max-w-4xl overflow-y-auto max-h-[95vh]">
-
-
+      <DialogContent id="add-user-modal-dialog"  className="max-w-4xl overflow-y-auto max-h-[95vh]">
         <form onSubmit={handleSubmit} className="space-y-8">
           {/* Personal Information */}
-          <section>
+          <section id="personal-info-section">
             <h2 className="text-lg font-semibold mb-4 border-b pb-2">
               Personal Information
             </h2>
@@ -296,6 +384,7 @@ export default function AddUserModal({
               <div>
                 <Label>First Name <span className="text-red-500">*</span></Label>
                 <Input
+                  id="first-name-field"
                   placeholder="Enter First Name"
                   value={formData.personal.first_name}
                   onChange={(e) =>
@@ -331,6 +420,7 @@ export default function AddUserModal({
               <div>
                 <Label>Email <span className="text-red-500">*</span></Label>
                 <Input
+                  id="email-field"
                   type="email"
                   placeholder="example@domain.com"
                   value={formData.personal.email}
@@ -338,7 +428,11 @@ export default function AddUserModal({
                     handleInputChange("personal", "email", e.target.value)
                   }
                   required
+                  className={emailError ? "border-red-500" : ""}
                 />
+                {emailError && (
+                  <p className="text-red-500 text-sm mt-1">{emailError}</p>
+                )}
               </div>
 
               <div>
@@ -354,6 +448,7 @@ export default function AddUserModal({
                 />
               </div>
 
+              {/* Rest of the form remains the same */}
               <div>
                 <Label>Birthdate</Label>
                 <Input
@@ -376,9 +471,11 @@ export default function AddUserModal({
                   required
                 />
               </div>
+
               <div>
                 <Label>Department <span className="text-red-500">*</span></Label>
                 <Select
+                  id="department-field"
                   value={formData.personal.department}
                   onValueChange={(val) =>
                     handleInputChange("personal", "department", val)
@@ -387,35 +484,39 @@ export default function AddUserModal({
                   <SelectTrigger>
                     <SelectValue placeholder="Select Department" />
                   </SelectTrigger>
-                  <SelectContent>
-                    {userDepartmentLists.map((department) => (
+                  <SelectContent className="w-100">
+                    {deptJobroles.map((department) => (
                       <SelectItem key={department.id} value={String(department.id)}>
-                        {department.name || department.department} {/* safe fallback */}
+                        {department.name}
                       </SelectItem>
                     ))}
+
                   </SelectContent>
                 </Select>
               </div>
 
               <div>
-                <Label>Job Role</Label>
+                <Label>Job Role<span className="text-red-500">*</span></Label>
                 <Select
+                  id="jobrole-field"
                   value={formData.personal.jobrole}
                   onValueChange={(val) =>
                     handleInputChange("personal", "jobrole", val)
                   }
                 >
                   <SelectTrigger>
-                    <SelectValue placeholder="Select Jobrole" />
+                    <SelectValue placeholder="Select Job Role" />
                   </SelectTrigger>
-                  <SelectContent>
-                    {userJobroleLists.map((jobrole) => (
-                      <SelectItem key={jobrole.id} value={String(jobrole.id)}>
-                        {jobrole.name || jobrole.jobrole} {/* safe fallback */}
+
+                  <SelectContent className="w-100">
+                    {(jobrolesByDept[deptJobroles.find(d => d.id == formData.personal.department)?.name] || []).map((job) => (
+                      <SelectItem key={job.id} value={String(job.id)}>
+                        {job.jobrole}
                       </SelectItem>
                     ))}
                   </SelectContent>
                 </Select>
+
               </div>
 
               <div>
@@ -460,8 +561,9 @@ export default function AddUserModal({
               </div>
 
               <div>
-                <Label>User Profile</Label>
+                <Label>User Profile <span className="text-red-500">*</span></Label>
                 <Select
+                  id="user-profile-field"
                   value={formData.personal.user_profile_id}
                   onValueChange={(val) =>
                     handleInputChange("personal", "user_profile_id", val)
@@ -531,7 +633,7 @@ export default function AddUserModal({
           </section>
 
           {/* Address Information */}
-          <section>
+          <section id="address-info-section">
             <h2 className="text-lg font-semibold mb-4 border-b pb-2">
               Address Information
             </h2>
@@ -594,7 +696,7 @@ export default function AddUserModal({
           </section>
 
           {/* Reporting Information */}
-          <section>
+          <section id="reporting-info-section">
             <h2 className="text-lg font-semibold mb-4 border-b pb-2">
               Reporting Information
             </h2>
@@ -659,7 +761,7 @@ export default function AddUserModal({
           </section>
 
           {/* Attendance Information */}
-          <section>
+          <section id="attendance-info-section">
             <h2 className="text-lg font-semibold mb-4 border-b pb-2">
               Attendance Information
             </h2>
@@ -714,7 +816,7 @@ export default function AddUserModal({
           </section>
 
           {/* Deposit Information */}
-          <section>
+          <section id="deposit-info-section">
             <h2 className="text-lg font-semibold mb-4 border-b pb-2">
               Deposit Information
             </h2>
@@ -799,7 +901,7 @@ export default function AddUserModal({
             <Button type="button" variant="outline" onClick={() => setIsOpen(false)}>
               Cancel
             </Button>
-            <Button type="submit" disabled={isSubmitting}>
+            <Button id="save-user-btn" type="submit" disabled={isSubmitting}>
               {isSubmitting ? "Saving..." : "Save User"}
             </Button>
           </DialogFooter>

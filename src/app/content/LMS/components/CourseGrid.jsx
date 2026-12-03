@@ -4,13 +4,16 @@ import Icon from '@/components/AppIcon';
 import {Button} from '../../../../components/ui/button';
 
 const CourseGrid = ({ 
+  totalcourse,
   courses, 
   viewMode, 
   loading, 
   onEnroll, 
   onViewDetails,
   onLoadMore,
-  hasMore 
+  hasMore,
+    onEditCourse,
+    sessionInfo, 
 }) => {
   const [loadingMore, setLoadingMore] = useState(false);
 
@@ -108,14 +111,18 @@ const CourseGrid = ({
       {/* Course Grid/List */}
       <div className={viewMode === 'grid' ?'grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-6' :'space-y-4'
       }>
-        {courses.map(course => (
-          <CourseCard
-            key={course.id}
-            course={course}
-            viewMode={viewMode}
-            onEnroll={onEnroll}
-            onViewDetails={onViewDetails}
-          />
+        {courses.map((course, index) => (
+          <div key={course.id} id={index < 3 ? `lc-course-card-${index}` : undefined}>
+            <CourseCard
+              course={course}
+              viewMode={viewMode}
+              onEnroll={onEnroll}
+              onViewDetails={onViewDetails}
+              onEditCourse={onEditCourse}
+              sessionInfo={sessionInfo}
+              cardIndex={index}
+            />
+          </div>
         ))}
       </div>
 
@@ -144,9 +151,9 @@ const CourseGrid = ({
       )}
 
       {/* Results Summary */}
-      <div className="mt-8 pt-6 border-t border-border text-center text-sm text-muted-foreground">
-        Showing {courses.length} of {courses.length + (hasMore ? 50 : 0)} courses
-      </div>
+      {/* <div className="mt-8 pt-6 border-t border-border text-center text-sm text-muted-foreground">
+        Showing {courses.length} of {totalcourse} courses
+      </div> */}
     </div>
   );
 };

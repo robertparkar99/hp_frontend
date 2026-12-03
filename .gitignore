@@ -2,6 +2,11 @@
 
 # dependencies
 /node_modules
+/apps/ai/node_modules
+/apps/ai/.genkit/traces
+/apps/ai/.genkit/traces_idx
+/folder/.genkit
+/apps/ai/.genkit/runtimes
 /.pnp
 .pnp.*
 .yarn/*
@@ -32,7 +37,7 @@ yarn-error.log*
 
 # env files (can opt-in for committing if needed)
 .env*
-
+.env.local
 # vercel
 .vercel
 
@@ -42,3 +47,6 @@ next-env.d.ts
 
 #public
 # /public
+.env
+.env.*
+.env.local

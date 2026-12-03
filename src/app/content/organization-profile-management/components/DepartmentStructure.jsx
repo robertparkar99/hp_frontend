@@ -10,7 +10,7 @@ const DepartmentStructure = ({ onSave, loading = false }) => {
   const [departments, setDepartments] = useState([]);
   const [newDepartment, setNewDepartment] = useState({ name: '' });
   const [editDepartment, setEditDepartment] = useState(null);
-  const [editSubDepartment, setEditSubDepartment] = useState(null); // NEW
+  const [editSubDepartment, setEditSubDepartment] = useState(null);
   const [showAddForm, setShowAddForm] = useState(false);
   const [sessionData, setSessionData] = useState({
     url: '',
@@ -20,6 +20,17 @@ const DepartmentStructure = ({ onSave, loading = false }) => {
     userId: '',
   });
   const [isLoading, setIsLoading] = useState(true);
+
+  // New state for toolbar actions
+  const [searchQuery, setSearchQuery] = useState('');
+  const [selectedDepartment, setSelectedDepartment] = useState(null);
+  const [showDepartmentDetails, setShowDepartmentDetails] = useState(false);
+  const [showAnalytics, setShowAnalytics] = useState(false);
+  const [showPermissions, setShowPermissions] = useState(false);
+  const [showAIRecommendations, setShowAIRecommendations] = useState(false);
+
+  const [addSubDeptFor, setAddSubDeptFor] = useState(null);
+  const [newSubDeptName, setNewSubDeptName] = useState("");
 
   // Load session data from localStorage
   useEffect(() => {
@@ -47,29 +58,26 @@ const DepartmentStructure = ({ onSave, loading = false }) => {
     try {
       setIsLoading(true);
 
-      const deptRes = await fetch(
-        `${sessionData.url}/table_data?table=s_user_jobrole&filters[sub_institute_id]=${sessionData.subInstituteId}&group_by=department&order_by[direction]=desc`
-      );
-      const subDeptRes = await fetch(
-        `${sessionData.url}/table_data?table=s_user_jobrole&filters[sub_institute_id]=${sessionData.subInstituteId}&group_by=sub_department&order_by[direction]=desc`
+      const res = await fetch(
+        `${sessionData.url}/api/departments-management?type=api&token=${sessionData.token}&sub_institute_id=${sessionData.subInstituteId}`
       );
 
-      if (!deptRes.ok || !subDeptRes.ok) throw new Error('Network error');
+      if (!res.ok) throw new Error('Network error');
 
-      const deptData = await deptRes.json();
-      const subDeptData = await subDeptRes.json();
+      const data = await res.json();
 
-      const merged = deptData.map((dept) => ({
-        id: dept.department_id || dept.department,
+      const mainDepts = data.main_departments || [];
+      const subDepts = data.sub_departments || {};
+
+      const merged = mainDepts.map((dept) => ({
+        id: dept.id,
         name: dept.department,
-        employees: dept.total_employees || 0,
-        subdepartments: subDeptData
-          .filter((sub) => sub.department === dept.department)
-          .map((sub) => ({
-            id: sub.sub_department_id || sub.sub_department,
-            name: sub.sub_department,
-            employees: sub.total_employees || 0,
-          })),
+        // employees: 0, // Employee count not provided in new API
+        subdepartments: (subDepts[dept.id] || []).map((sub) => ({
+          id: sub.id,
+          name: sub.department,
+          // employees: 0, // Employee count not provided in new API
+        })),
       }));
 
       setDepartments(merged);
@@ -79,6 +87,14 @@ const DepartmentStructure = ({ onSave, loading = false }) => {
       setIsLoading(false);
     }
   };
+
+  // Filter departments based on search query
+  const filteredDepartments = departments.filter(dept =>
+    dept.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
+    dept.subdepartments?.some(sub =>
+      sub.name.toLowerCase().includes(searchQuery.toLowerCase())
+    )
+  );
 
   // Add department
   const handleAddDepartment = async () => {
@@ -110,6 +126,7 @@ const DepartmentStructure = ({ onSave, loading = false }) => {
 
       setNewDepartment({ name: '' });
       setShowAddForm(false);
+      await fetchData(); // Refetch to get correct IDs
       alert('Department successfully added ✅');
     } catch (error) {
       console.error('Error adding department:', error);
@@ -144,19 +161,19 @@ const DepartmentStructure = ({ onSave, loading = false }) => {
         prev.map((dept) =>
           dept.id === editDepartment.id
             ? {
-                ...dept,
-                name: editDepartment.name.trim(),
-                subdepartments: editDepartment.newSubdepartment?.trim()
-                  ? [
-                      ...dept.subdepartments,
-                      {
-                        id: Date.now(),
-                        name: editDepartment.newSubdepartment.trim(),
-                        employees: 0,
-                      },
-                    ]
-                  : dept.subdepartments,
-              }
+              ...dept,
+              name: editDepartment.name.trim(),
+              subdepartments: editDepartment.newSubdepartment?.trim()
+                ? [
+                  ...dept.subdepartments,
+                  {
+                    id: Date.now(),
+                    name: editDepartment.newSubdepartment.trim(),
+                    employees: 0,
+                  },
+                ]
+                : dept.subdepartments,
+            }
             : dept
         )
       );
@@ -164,6 +181,54 @@ const DepartmentStructure = ({ onSave, loading = false }) => {
       setEditDepartment(null);
     } catch (error) {
       console.error('Error editing department:', error);
+    }
+  };
+
+  // Add sub-department - CORRECTED FUNCTION
+  // Add sub-department - WITH EXISTING DATA CHECK
+  const handleSubmitSubDepartment = async () => {
+    if (!newSubDeptName.trim() || !addSubDeptFor) return;
+
+    try {
+      setIsLoading(true);
+
+      const formData = new FormData();
+      formData.append("type", "api");
+      formData.append("token", sessionData.token);
+      formData.append("sub_institute_id", sessionData.subInstituteId);
+
+      // ✔ CORRECT according to your backend:
+      formData.append("department", newSubDeptName.trim());  // sub-department name
+      formData.append("parent_id", addSubDeptFor.id);        // main department ID
+
+      formData.append("user_id", sessionData.userId);
+      formData.append("formType", "add sub_department");
+
+      const res = await fetch(`${sessionData.url}/api/departments-management`, {
+        method: "POST",
+        body: formData,
+      });
+
+      const result = await res.json();
+      console.log("ADD SUB DEPT RESPONSE:", result);
+
+      if (result.status == "0") {
+        alert(result.message || "Failed to add sub-department");
+        return;
+      }
+
+      if (result.status == "1") {
+        await fetchData();
+        setNewSubDeptName("");
+        setAddSubDeptFor(null);
+        alert("Sub-department added successfully ✅");
+      }
+
+    } catch (err) {
+      console.error("API error:", err);
+      alert("Error: " + err.message);
+    } finally {
+      setIsLoading(false);
     }
   };
 
@@ -193,13 +258,13 @@ const DepartmentStructure = ({ onSave, loading = false }) => {
         prev.map((dept) =>
           dept.name === editSubDepartment.departmentName
             ? {
-                ...dept,
-                subdepartments: dept.subdepartments.map((sub) =>
-                  sub.name === editSubDepartment.oldName
-                    ? { ...sub, name: editSubDepartment.newName.trim() }
-                    : sub
-                ),
-              }
+              ...dept,
+              subdepartments: dept.subdepartments.map((sub) =>
+                sub.name === editSubDepartment.oldName
+                  ? { ...sub, name: editSubDepartment.newName.trim() }
+                  : sub
+              ),
+            }
             : dept
         )
       );
@@ -210,6 +275,58 @@ const DepartmentStructure = ({ onSave, loading = false }) => {
     }
   };
 
+  // Delete sub-department
+  const handleDeleteSubDepartment = async (department, subDepartment) => {
+    if (!confirm(`Are you sure you want to delete "${subDepartment.name}"?`)) return;
+
+    try {
+      const formData = new FormData();
+      formData.append('type', 'API');
+      formData.append('sub_institute_id', sessionData.subInstituteId);
+      formData.append('token', sessionData.token);
+      formData.append('user_id', sessionData.userId);
+      formData.append('department', department.name);
+      formData.append('sub_department', subDepartment.name);
+      formData.append('formType', 'delete sub_department');
+
+      const res = await fetch(`${sessionData.url}/hrms/add_department`, {
+        method: 'POST',
+        body: formData,
+      });
+
+      if (!res.ok) throw new Error('Failed to delete sub-department');
+
+      setDepartments((prev) =>
+        prev.map((dept) =>
+          dept.id === department.id
+            ? {
+              ...dept,
+              subdepartments: dept.subdepartments.filter(
+                (sub) => sub.id !== subDepartment.id
+              ),
+            }
+            : dept
+        )
+      );
+
+      alert('Sub-department deleted successfully ✅');
+    } catch (error) {
+      console.error('Error deleting sub-department:', error);
+      alert('Failed to delete sub-department');
+    }
+  };
+
+  // View department details
+  const handleViewDetails = (department) => {
+    setSelectedDepartment(department);
+    setShowDepartmentDetails(true);
+  };
+
+  const handleAssignEmployees = (dept) => { };
+  const handleShowAnalytics = (dept) => { };
+  const handleShowPermissions = (dept) => { };
+  const handleShowAIRecommendations = (dept) => { };
+
   const handleSave = () => {
     onSave?.(departments);
   };
@@ -217,13 +334,47 @@ const DepartmentStructure = ({ onSave, loading = false }) => {
   if (isLoading) return <Loading />;
 
   return (
-    <div className="bg-card border border-border rounded-lg p-6">
-      {/* Header */}
-      <div className="flex items-center justify-between mb-6">
-        <h3 className="text-lg font-semibold text-foreground">Department Structure</h3>
-        <Button variant="outline" size="sm" onClick={() => setShowAddForm(true)}>
-          Add Department
-        </Button>
+    <div className="bg-card border border-border rounded-lg p-4 md:p-6" id="department-structure-container">
+      {/* Top Toolbar Area */}
+      <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between mb-6 gap-4 w-full">
+        <div className="flex items-center gap-4 w-full sm:w-auto">
+          {/* Search */}
+          <div className="relative flex-1 sm:flex-none" id="department-search-input">
+            <Icon name="Search" size={16} className="absolute left-3 top-1/2 transform -translate-y-1/2 text-muted-foreground w-4 h-4" />
+            <Input
+              placeholder="Search departments..."
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              className="pl-9 w-full sm:w-72 md:w-88"
+            />
+          </div>
+        </div>
+        <div className="flex items-center gap-2 flex-nowrap" id="department-actions-toolbar">
+          {/* Settings */}
+          <Button variant="outline" size="sm" title='settings'>
+            <Icon name="Settings" size={16} />
+          </Button>
+
+          {/* Add Custom Fields */}
+          <Button variant="outline" size="sm" title='Coustom Fields'>
+            <Icon name="SlidersHorizontal" size={16} />
+          </Button>
+
+          {/* AI Assistant */}
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() => handleShowAIRecommendations()}
+            title='AI Assistant'
+          >
+            <Icon name="Sparkles" size={16} />
+          </Button>
+
+          {/* Add Department */}
+          <Button variant="outline" size="sm" onClick={() => setShowAddForm(true)} title='Add Department' id="add-department-btn">
+            <Icon name="Plus" size={16} />
+          </Button>
+        </div>
       </div>
 
       {/* Add Department Form */}
@@ -236,49 +387,18 @@ const DepartmentStructure = ({ onSave, loading = false }) => {
             placeholder="Department Name"
           />
           <div className="flex justify-end space-x-3 mt-4">
-            <Button variant="outline" size="sm" onClick={() => setShowAddForm(false)}>
+            <Button id='cancel' variant="outline" size="sm" onClick={() => setShowAddForm(false)}>
               Cancel
             </Button>
-            <Button size="sm" onClick={handleAddDepartment}>
-              Add Department
-            </Button>
-          </div>
-        </div>
-      )}
-
-      {/* Edit Department Form */}
-      {editDepartment && (
-        <div className="mb-6 p-4 bg-muted rounded-lg border border-border">
-          <h4 className="text-sm font-medium text-foreground mb-5">Edit Department</h4>
-          <div className="grid grid-cols-2 gap-4 items-center">
-            <Input
-              value={editDepartment.name}
-              onChange={(e) =>
-                setEditDepartment((prev) => ({ ...prev, name: e.target.value }))
-              }
-              placeholder="New Department Name"
-            />
-            <Input
-              value={editDepartment.newSubdepartment}
-              onChange={(e) =>
-                setEditDepartment((prev) => ({ ...prev, newSubdepartment: e.target.value }))
-              }
-              placeholder="Add Subdepartment"
-            />
-          </div>
-          <div className="flex justify-end space-x-3 mt-4">
-            <Button variant="outline" size="sm" onClick={() => setEditDepartment(null)}>
-              Cancel
-            </Button>
-            <Button size="sm" onClick={handleEditSave}>
-              Save Changes
+            <Button size="sm" id='submit' onClick={handleAddDepartment} className="px-5 py-2 rounded-full text-white font-semibold bg-gradient-to-r from-blue-500 to-blue-700">
+              Submit
             </Button>
           </div>
         </div>
       )}
 
       {/* Edit Sub-department Form */}
-      {editSubDepartment && (
+      {/* {editSubDepartment && (
         <div className="mb-6 p-4 bg-muted rounded-lg border border-border">
           <h4 className="text-sm font-medium text-foreground mb-5">Edit Sub-department</h4>
           <Input
@@ -292,87 +412,416 @@ const DepartmentStructure = ({ onSave, loading = false }) => {
             <Button variant="outline" size="sm" onClick={() => setEditSubDepartment(null)}>
               Cancel
             </Button>
-            <Button size="sm" onClick={handleEditSubDepartmentSave}>
-              Save Changes
+            <Button size="sm" id="update" onClick={handleEditSubDepartmentSave} className="px-5 py-2 rounded-full text-white font-semibold bg-gradient-to-r from-blue-500 to-blue-700">
+              Update
             </Button>
           </div>
         </div>
-      )}
+      )} */}
 
       {/* Department List */}
-      <div className="space-y-4">
-        {departments.map((department) => (
-          <div key={department.id} className="border border-border rounded-lg p-4">
-            <div className="flex items-center justify-between mb-3">
-              <div className="flex items-center space-x-3">
-                <Icon name="Building2" size={20} className="text-primary" />
-                <div>
-                  <h4 className="font-medium text-foreground">{department.name}</h4>
-                  <p className="text-sm text-muted-foreground">
-                    {department.employees} employees
-                  </p>
+      <div className="space-y-4" id="department-list-container">
+        {filteredDepartments.map((department) => {
+          const isEditing = editDepartment?.id === department.id;
+
+          return (
+            <div key={department.id} className="border border-border rounded-lg p-4">
+              {/* HEADER AREA */}
+              <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between mb-3 gap-3 w-full">
+                <div className="flex items-center space-x-3 min-w-0 flex-1">
+                  <Icon name="Building2" size={20} className="text-blue-400" />
+
+                  {/* INLINE EDIT MODE */}
+                  {isEditing ? (
+                    <Input
+                      value={editDepartment.name}
+                      onChange={(e) =>
+                        setEditDepartment((prev) => ({ ...prev, name: e.target.value }))
+                      }
+                      className="w-60"
+                    />
+                  ) : (
+                    <div>
+                      <h4 className="font-medium text-foreground">{department.name}</h4>
+                      {/* <p className="text-sm text-muted-foreground">
+                        {department.employees} employees
+                      </p> */}
+                    </div>
+                  )}
+                </div>
+
+                {/* ACTIONS */}
+                <div className="flex items-center space-x-1 flex-nowrap flex-shrink-0" id="department-card-actions">
+                  {!isEditing && (
+                    <Button
+                      variant="ghost"
+                      size="icon"
+                      onClick={() => handleViewDetails(department)}
+                    >
+                      <Icon name="Eye" size={16} />
+                    </Button>
+                  )}
+
+                  {!isEditing ? (
+                    <Button
+                      variant="ghost"
+                      size="icon"
+                      onClick={() => {
+                        setEditDepartment({
+                          id: department.id,
+                          oldName: department.name,
+                          name: department.name,
+                          newSubdepartment: "",
+                        });
+                      }}
+                    >
+                      <Icon name="Edit3" size={16} />
+                    </Button>
+                  ) : (
+                    <>
+                      <Button
+                        size="sm"
+                        className="px-3 py-1 bg-blue-600 text-white rounded-full"
+                        onClick={handleEditSave}
+                      >
+                        Update
+                      </Button>
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        onClick={() => setEditDepartment(null)}
+                      >
+                        Cancel
+                      </Button>
+                    </>
+                  )}
+
+                  {/* ADD SUB-DEPARTMENT */}
+                  {!isEditing && (
+                    <Button
+                      variant="ghost"
+                      size="icon"
+                      onClick={() => {
+                        setAddSubDeptFor(department);
+                        setNewSubDeptName("");
+                      }}
+                    >
+                      <Icon name="Plus" size={16} />
+                    </Button>
+                  )}
+                  {/* Assign Employees */}
+                  {/* {!isEditing && (
+                    <Button
+                      variant="ghost"
+                      size="icon"
+                      title="Assign Employees"
+                      onClick={() => handleAssignEmployees(department)}
+                    >
+                      <Icon name="UserPlus" size={16} />
+                    </Button>
+                  )} */}
+
+                  {/* Analytics */}
+                  {!isEditing && (
+                    <Button
+                      variant="ghost"
+                      size="icon"
+                      title="Analytics"
+                      onClick={() => handleShowAnalytics(department)}
+                    >
+                      <Icon name="BarChart3" size={16} />
+                    </Button>
+                  )}
+
+                  {/* Permissions */}
+                  {!isEditing && (
+                    <Button
+                      variant="ghost"
+                      size="icon"
+                      title="Permissions"
+                      onClick={() => handleShowPermissions(department)}
+                    >
+                      <Icon name="ShieldCheck" size={16} />
+                    </Button>
+                  )}
+
+                  {/* AI Recommendations */}
+                  {!isEditing && (
+                    <Button
+                      variant="ghost"
+                      size="icon"
+                      title="AI Recommendations"
+                      onClick={() => handleShowAIRecommendations(department)}
+                    >
+                      <Icon name="Sparkles" size={16} />
+                    </Button>
+                  )}
+
                 </div>
               </div>
-              <Button
-                variant="ghost"
-                size="icon"
-                onClick={() => {
-                  setEditDepartment({
-                    ...department,
-                    oldName: department.name,
-                    newSubdepartment: '',
-                  });
-                  setShowAddForm(false);
-                }}
-                className="text-muted-foreground hover:text-primary"
-              >
-                <Icon name="Pencil" size={16} />
-              </Button>
-            </div>
 
-            {department.subdepartments?.length > 0 && (
-              <div className="pl-6 border-l-2 border-border">
-                <h5 className="text-sm font-medium text-muted-foreground mb-2">
-                  Sub-departments
-                </h5>
-                <div className="space-y-2 max-h-40 overflow-y-auto pr-2">
-                  {department.subdepartments.map((sub) => (
-                    <div
-                      key={sub.id}
-                      className="flex items-center justify-between p-2 bg-muted rounded"
+              {/* INLINE SUB-DEPARTMENT FORM */}
+              {/* INLINE SUB-DEPARTMENT FORM */}
+              {addSubDeptFor?.id === department.id && (
+                <div className="mt-3 mb-4 p-3 bg-muted rounded-lg border border-border">
+                  <div className="flex justify-between items-start mb-3">
+                    <h4 className="text-sm font-medium">Add Sub-department to {department.name}</h4>
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      onClick={() => {
+                        const existing = department.subdepartments?.map(sub => sub.name).join(', ') || 'None';
+                        alert(`Existing sub-departments in ${department.name}:\n\n${existing}`);
+                      }}
+                      className="text-xs"
                     >
-                      <div
-                        className="flex items-center space-x-2 cursor-pointer"
-                        onDoubleClick={() =>
-                          setEditSubDepartment({
-                            departmentName: department.name,
-                            oldName: sub.name,
-                            newName: sub.name,
-                          })
+                      <Icon name="Info" size={12} className="mr-1" />
+                      View Existing
+                    </Button>
+                  </div>
+
+                  <div className="space-y-3">
+                    <div>
+                      <Input
+                        placeholder="Enter unique sub-department name"
+                        value={newSubDeptName}
+                        onChange={(e) => setNewSubDeptName(e.target.value)}
+                        className="w-full"
+                      />
+                      <p className="text-xs text-muted-foreground mt-1">
+                        Current sub-departments: {department.subdepartments?.length || 0}
+                      </p>
+                    </div>
+
+                    {/* Show existing sub-departments */}
+                    {department.subdepartments?.length > 0 && (
+                      <div className="bg-card p-2 rounded border max-h-24 overflow-y-auto">
+                        <p className="text-xs text-muted-foreground mb-1">Already exists:</p>
+                        <div className="flex flex-wrap gap-1">
+                          {department.subdepartments.map((sub, idx) => (
+                            <span
+                              key={sub.id}
+                              className="text-xs px-2 py-1 bg-primary/10 text-primary rounded-full"
+                            >
+                              {sub.name}
+                            </span>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+
+                    <div className="flex justify-end space-x-2 mt-3">
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        onClick={() => {
+                          setAddSubDeptFor(null);
+                          setNewSubDeptName('');
+                        }}
+                      >
+                        Cancel
+                      </Button>
+
+                      <Button
+                        size="sm"
+                        className="px-5 py-2 rounded-full text-white bg-blue-600 hover:bg-blue-700"
+                        onClick={handleSubmitSubDepartment}
+                        disabled={
+                          !newSubDeptName.trim() ||
+                          department.subdepartments?.some(
+                            sub => sub.name.toLowerCase() === newSubDeptName.trim().toLowerCase()
+                          )
                         }
                       >
-                        <Icon name="Users" size={16} className="text-muted-foreground" />
-                        <span className="text-sm text-foreground">{sub.name}</span>
-                      </div>
-                      <div className="text-xs text-muted-foreground">
-                        {sub.employees} employees
-                      </div>
+                        {isLoading ? (
+                          <>
+                            <Icon name="Loader2" size={14} className="animate-spin mr-1" />
+                            Adding...
+                          </>
+                        ) : (
+                          'Add Sub-department'
+                        )}
+                      </Button>
+
+
                     </div>
-                  ))}
+                  </div>
                 </div>
-              </div>
-            )}
-          </div>
-        ))}
+              )}
+              {/* EDIT SUB-DEPARTMENT FORM (INSIDE CORRECT DEPARTMENT BOX) */}
+              {editSubDepartment && editSubDepartment.departmentName === department.name && (
+                <div className="mb-4 p-3 bg-muted rounded-lg border border-border">
+                  <h4 className="text-sm font-medium mb-3">Edit Sub-department</h4>
+
+                  <Input
+                    value={editSubDepartment.newName}
+                    onChange={(e) =>
+                      setEditSubDepartment((prev) => ({ ...prev, newName: e.target.value }))
+                    }
+                    placeholder="Enter new sub-department name"
+                  />
+
+                  <div className="flex justify-end gap-2 mt-3">
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      onClick={() => setEditSubDepartment(null)}
+                    >
+                      Cancel
+                    </Button>
+
+                    <Button
+                      size="sm"
+                      className="px-4 py-1 rounded-full text-white bg-blue-600 hover:bg-blue-700"
+                      onClick={handleEditSubDepartmentSave}
+                    >
+                      Update
+                    </Button>
+                  </div>
+                </div>
+              )}
+
+
+              {/* SUB-DEPARTMENTS LIST */}
+              {!isEditing && department.subdepartments?.length > 0 && (
+                <div className="pl-6 border-l-2 border-border" id="sub-departments-list">
+                  <h5 className="text-sm font-medium text-muted-foreground mb-2">
+                    Sub-departments
+                  </h5>
+                  <div className="space-y-2 max-h-40 overflow-y-auto pr-2">
+                    {department.subdepartments.map((sub) => (
+                      <div
+                        key={sub.id}
+                        className="flex items-center justify-between p-2 bg-muted rounded"
+                      >
+                        <div
+                          className="flex items-center space-x-2 cursor-pointer"
+                          onDoubleClick={() =>
+                            setEditSubDepartment({
+                              departmentName: department.name,
+                              oldName: sub.name,
+                              newName: sub.name,
+                            })
+                          }
+                        >
+                          <Icon name="Users" size={16} className="text-muted-foreground" />
+                          <span className="text-sm text-foreground">{sub.name}</span>
+                        </div>
+                        <div className="flex items-center space-x-2">
+
+                          {/* Employees Count */}
+                          {/* <div className="text-xs text-muted-foreground">
+                            {sub.employees} employees
+                          </div> */}
+
+                          {/* Edit Sub-department */}
+                          <Button
+                            variant="ghost"
+                            size="icon"
+                            className="h-6 w-6"
+                            title="Edit Sub-department"
+                            onClick={() =>
+                              setEditSubDepartment({
+                                departmentName: department.name,
+                                oldName: sub.name,
+                                newName: sub.name, // prefill
+                              })
+                            }
+                          >
+                            <Icon name="Edit3" size={14} className="text-blue-600" />
+                          </Button>
+
+                          {/* Delete Sub-department */}
+                          {/* <Button
+                            variant="ghost"
+                            size="icon"
+                            className="h-6 w-6"
+                            title="Delete Sub-department"
+                            onClick={() => handleDeleteSubDepartment(department, sub)}
+                          >
+                            <Icon name="Trash2" size={14} className="text-destructive" />
+                          </Button> */}
+
+                        </div>
+
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {/* Modals for various actions */}
+              {/* View Department Details Modal */}
+              {showDepartmentDetails && selectedDepartment && (
+                <div className="fixed inset-0 backdrop-blur-sm bg-transparent flex items-center justify-center z-0">
+                  <div className="bg-card p-6 rounded-lg max-w-md w-full mx-4 shadow-xl border border-white/20">
+                    <h3 className="text-lg font-semibold mb-4">Department Details</h3>
+
+                    <div className="space-y-3 text-sm">
+                      <p>
+                        <strong>Name:</strong> {selectedDepartment.name}
+                      </p>
+                      {/* <p>
+                        <strong>Employees:</strong> {selectedDepartment.employees}
+                      </p> */}
+                      <p>
+                        <strong>Sub-departments:</strong> {selectedDepartment.subdepartments?.length || 0}
+                      </p>
+                    </div>
+
+                    <div className="flex justify-end mt-6">
+                      <Button onClick={() => setShowDepartmentDetails(false)}>
+                        Close
+                      </Button>
+                    </div>
+                  </div>
+                </div>
+              )}
+
+
+              {showAnalytics && selectedDepartment && (
+                <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50">
+                  <div className="bg-card p-6 rounded-lg max-w-md w-full mx-4">
+                    <h3 className="text-lg font-semibold mb-4">Analytics - {selectedDepartment.name}</h3>
+                    <div className="space-y-3 text-sm">
+                      {/* <p>Employee count: {selectedDepartment.employees}</p> */}
+                      <p>Sub-departments: {selectedDepartment.subdepartments?.length || 0}</p>
+                      <p>Analytics data would be displayed here...</p>
+                    </div>
+                    <div className="flex justify-end mt-6">
+                      <Button onClick={() => setShowAnalytics(false)}>Close</Button>
+                    </div>
+                  </div>
+                </div>
+              )}
+
+              {showPermissions && selectedDepartment && (
+                <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50">
+                  <div className="bg-card p-6 rounded-lg max-w-md w-full mx-4">
+                    <h3 className="text-lg font-semibold mb-4">Permissions - {selectedDepartment.name}</h3>
+                    <div className="space-y-3 text-sm">
+                      <p>Permission settings would be configured here...</p>
+                    </div>
+                    <div className="flex justify-end mt-6">
+                      <Button onClick={() => setShowPermissions(false)}>Close</Button>
+                    </div>
+                  </div>
+                </div>
+              )}
+
+            </div>
+          );
+        })}
       </div>
 
+
       {/* Footer */}
-      <div className="flex justify-end space-x-3 mt-6">
+      {/* <div className="flex justify-end space-x-3 mt-6">
         <Button variant="outline">Cancel</Button>
-        <Button onClick={handleSave} loading={loading}>
+        <Button onClick={handleSave} loading={loading} className="px-8 py-2 rounded-full text-white font-semibold bg-gradient-to-r from-blue-500 to-blue-700">
           Save Structure
         </Button>
-      </div>
+      </div> */}
     </div>
   );
 };
